@@ -1,0 +1,40 @@
+rules_version = '2';
+
+// AI kade security rules
+// - Each shop's id is the owner's user id (shops/{ownerUid}).
+// - Anyone can READ a shop and its items (customers see stock).
+// - Only the owner can CHANGE their shop, items and naya pota.
+// - Naya pota (credit book) can only be READ by the owner.
+// - Missed sales (demandLog) are written by the backend only.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(shopId) {
+      return request.auth != null && request.auth.uid == shopId;
+    }
+
+    match /shops/{shopId} {
+      allow read: if true;
+      allow create, update: if isOwner(shopId)
+                            && request.resource.data.name is string
+                            && request.resource.data.name.size() > 0
+                            && request.resource.data.name.size() <= 80;
+      allow delete: if false;
+
+      match /items/{itemId} {
+        allow read: if true;
+        allow write: if isOwner(shopId);
+      }
+
+      match /naya/{customerId} {
+        allow read, write: if isOwner(shopId);
+      }
+
+      match /demandLog/{logId} {
+        allow read: if isOwner(shopId);
+        allow write: if false;   // only the backend (Admin SDK) writes here
+      }
+    }
+  }
+}

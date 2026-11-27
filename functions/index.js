@@ -1,0 +1,316 @@
+// =====================================================
+// AI kade - backend (Firebase Cloud Functions)
+//
+// POST /api/agent  (owner only, needs login token)
+//   body: { kind: "audio"|"image"|"text", mimeType?, data?, text? }
+//   returns: { heard, reply, needsClarification, actions[], source }
+//   Clear typed messages are understood instantly (quick.js, no AI).
+//   Everything else (voice notes, bill photos, unclear text) goes to Gemini.
+//   The agent only SUGGESTS changes. The owner confirms in the app,
+//   and the app saves them (Firestore rules allow only the owner).
+//
+// POST /api/ask    (public, for customers)
+//   body: { shopId, question }
+//   returns: { reply, status }
+//   Simple questions are answered instantly from the live stock.
+//   Logs missed sales (out of stock / not sold) to demandLog.
+// =====================================================
+
+const { onRequest } = require("firebase-functions/v2/https");
+const { defineSecret, defineString } = require("firebase-functions/params");
+const logger = require("firebase-functions/logger");
+const admin = require("firebase-admin");
+const { AGENT_INSTRUCTIONS, AGENT_SCHEMA, ASK_INSTRUCTIONS, ASK_SCHEMA } = require("./prompts");
+const { quickUnderstand, quickAsk, slug } = require("./quick");
+
+admin.initializeApp();
+const db = admin.firestore();
+
+const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
+const GEMINI_MODEL = defineString("GEMINI_MODEL", { default: "gemini-3-flash-preview" });
+
+const ALLOWED_AUDIO = ["audio/wav", "audio/mp3", "audio/mpeg", "audio/aac", "audio/ogg", "audio/flac", "audio/aiff"];
+const ALLOWED_IMAGE = ["image/jpeg", "image/png", "image/webp"];
+const MAX_BASE64 = 14 * 1024 * 1024;   // ~10 MB file
+const ACTION_TYPES = new Set(AGENT_SCHEMA.properties.actions.items.properties.type.enum);
+
+// ---------- Gemini call (REST, no extra library needed) ----------
+// Gemini 3 models "think" before answering by default, which is slow.
+// Shop updates are simple, so we ask for the least thinking ("minimal").
+// If the model doesn't accept "minimal", we try once more with "low".
+async function callGemini({ instructions, parts, schema }, level = "minimal", attempt = 1) {
+  const model = GEMINI_MODEL.value();
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const thinking = model.startsWith("gemini-3") ? { thinkingConfig: { thinkingLevel: level } } : {};
+
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      signal: AbortSignal.timeout(25000),   // stop waiting after 25 seconds
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": GEMINI_API_KEY.value()
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: instructions }] },
+        contents: [{ role: "user", parts }],
+        generationConfig: {
+          temperature: 0.2,
+          responseMimeType: "application/json",
+          responseSchema: schema,
+          ...thinking
+        }
+      })
+    });
+  } catch (err) {
+    // Free-tier requests sometimes get stuck in Google's queue.
+    // If the first try times out, try once more (it usually goes through fast).
+    if ((err.name === "TimeoutError" || err.name === "AbortError") && attempt === 1) {
+      return callGemini({ instructions, parts, schema }, level, 2);
+    }
+    throw err;
+  }
+
+  if (!response.ok) {
+    const detail = await response.text();
+    if (response.status === 400 && level === "minimal" && /thinking/i.test(detail)) {
+      return callGemini({ instructions, parts, schema }, "low", attempt);
+    }
+    throw new Error(`Gemini error ${response.status}: ${detail.slice(0, 500)}`);
+  }
+
+  const json = await response.json();
+  const text = (json.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("");
+  if (!text) throw new Error("Gemini returned an empty answer");
+  return JSON.parse(text);
+}
+
+// Turn a technical error into a clear message for the app (never includes the key)
+function friendlyError(err) {
+  const msg = String(err && err.message || err);
+  if (err && (err.name === "TimeoutError" || err.name === "AbortError")) {
+    return "The AI took too long to answer. Try a shorter voice note or type it instead.";
+  }
+  if (msg.includes("Gemini error 404")) return "AI model not available. Check GEMINI_MODEL in functions/.env (now: " + GEMINI_MODEL.value() + ").";
+  if (msg.includes("Gemini error 429")) return "AI limit reached (free tier: 5 per minute, 20 per day). Wait a minute, or try again tomorrow.";
+  if (msg.includes("Gemini error 403") || msg.includes("API key") || msg.includes("API_KEY")) return "The Gemini API key is missing or not valid. Check the GEMINI_API_KEY secret.";
+  if (msg.includes("Gemini error 400")) return "The AI rejected the request: " + msg.replace(/^.*?Gemini error 400:\s*/, "").slice(0, 200);
+  if (msg.includes("Gemini error 5")) return "The AI service is busy right now. Try again in a minute.";
+  if (msg.includes("JSON")) return "The AI answered in an unexpected format. Please try again.";
+  return "Something went wrong: " + msg.slice(0, 200);
+}
+
+// ---------- helpers ----------
+async function getUidFromRequest(req) {
+  const match = (req.get("Authorization") || "").match(/^Bearer (.+)$/);
+  if (!match) return null;
+  try {
+    const decoded = await admin.auth().verifyIdToken(match[1]);
+    return decoded.uid;
+  } catch {
+    return null;
+  }
+}
+
+async function loadItems(shopId) {
+  const snap = await db.collection(`shops/${shopId}/items`).get();
+  return snap.docs.map(d => {
+    const i = d.data();
+    return {
+      itemId: d.id,
+      name: i.name || "",
+      nameSi: i.nameSi || "",
+      unit: i.unit || "",
+      price: i.price ?? null,
+      qty: i.qty ?? null,
+      inStock: i.inStock !== false
+    };
+  });
+}
+
+const positive = n => typeof n === "number" && Number.isFinite(n) && n > 0;
+
+// Remove anything unsafe or impossible, and fix common AI slips:
+// - "new item: Bread" when Bread already exists → add quantity instead (keeps its price)
+// - "sunil aiya" vs "Sunil aiya" → always the same customer
+function cleanActions(actions, items, customers = []) {
+  const ids = new Set(items.map(i => i.itemId));
+  const findExisting = a => items.find(i =>
+    i.itemId === slug(a.name) ||
+    i.name.toLowerCase() === String(a.name).trim().toLowerCase() ||
+    (a.nameSi && i.nameSi && i.nameSi === String(a.nameSi).trim()));
+  const sameCustomer = name => customers.find(c => slug(c) === slug(name)) || String(name).trim();
+
+  const out = [];
+  for (const a of Array.isArray(actions) ? actions : []) {
+    if (!a || !ACTION_TYPES.has(a.type)) continue;
+    switch (a.type) {
+      case "set_stock":
+        if (ids.has(a.itemId) && typeof a.inStock === "boolean") out.push({ type: a.type, itemId: a.itemId, inStock: a.inStock });
+        break;
+      case "add_qty":
+      case "remove_qty":
+        if (ids.has(a.itemId) && positive(a.qty)) out.push({ type: a.type, itemId: a.itemId, qty: a.qty });
+        break;
+      case "set_qty":
+        if (ids.has(a.itemId) && typeof a.qty === "number" && Number.isFinite(a.qty) && a.qty >= 0) {
+          out.push({ type: a.type, itemId: a.itemId, qty: Math.round(a.qty) });
+        }
+        break;
+      case "set_price":
+        if (ids.has(a.itemId) && positive(a.price)) out.push({ type: a.type, itemId: a.itemId, price: Math.round(a.price) });
+        break;
+      case "add_item": {
+        if (typeof a.name !== "string" || !a.name.trim()) break;
+        const existing = findExisting(a);
+        if (existing) {
+          out.push(positive(a.qty)
+            ? { type: "add_qty", itemId: existing.itemId, qty: a.qty }
+            : { type: "set_stock", itemId: existing.itemId, inStock: true });
+        } else {
+          out.push({
+            type: "add_item",
+            name: a.name.trim().slice(0, 60),
+            nameSi: typeof a.nameSi === "string" ? a.nameSi.trim().slice(0, 60) : "",
+            unit: typeof a.unit === "string" ? a.unit.trim().slice(0, 20) : "",
+            qty: positive(a.qty) ? a.qty : null,
+            price: positive(a.price) ? Math.round(a.price) : null,
+            inStock: a.inStock !== false
+          });
+        }
+        break;
+      }
+      case "add_credit":
+      case "add_payment":
+        if (typeof a.customer === "string" && a.customer.trim() && positive(a.amount)) {
+          out.push({ type: a.type, customer: sameCustomer(a.customer).slice(0, 60), amount: Math.round(a.amount),
+            ...(typeof a.note === "string" && a.note.trim() ? { note: a.note.trim().slice(0, 100) } : {}) });
+        }
+        break;
+    }
+  }
+  return out.slice(0, 30);
+}
+
+// Simple limit so nobody can use up the daily Gemini quota through "Ask the kade"
+const askTimes = new Map();
+function tooManyAsks(shopId, perMinute = 10) {
+  const now = Date.now();
+  const recent = (askTimes.get(shopId) || []).filter(t => now - t < 60000);
+  recent.push(now);
+  askTimes.set(shopId, recent);
+  return recent.length > perMinute;
+}
+
+// ---------- /api/agent : owner voice notes, bill photos, text ----------
+exports.agent = onRequest(
+  { secrets: [GEMINI_API_KEY], memory: "512MiB", timeoutSeconds: 120, cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
+
+    const uid = await getUidFromRequest(req);
+    if (!uid) return res.status(401).json({ error: "Please sign in again." });
+
+    const { kind, mimeType, data, text } = req.body || {};
+    if (!["audio", "image", "text"].includes(kind)) {
+      return res.status(400).json({ error: "kind must be audio, image or text." });
+    }
+    if (kind === "text" && (typeof text !== "string" || !text.trim() || text.length > 1000)) {
+      return res.status(400).json({ error: "Text must be 1 to 1000 characters." });
+    }
+    if (kind !== "text") {
+      const allowed = kind === "audio" ? ALLOWED_AUDIO : ALLOWED_IMAGE;
+      if (!allowed.includes(mimeType)) return res.status(400).json({ error: `Unsupported file type: ${mimeType}` });
+      if (typeof data !== "string" || !data || data.length > MAX_BASE64) {
+        return res.status(400).json({ error: "File is missing or too large." });
+      }
+    }
+
+    try {
+      const shop = await db.doc(`shops/${uid}`).get();
+      if (!shop.exists) return res.status(404).json({ error: "Create your shop first." });
+
+      const items = await loadItems(uid);
+      const nayaSnap = await db.collection(`shops/${uid}/naya`).get();
+      const customers = nayaSnap.docs.map(d => d.data().name).filter(Boolean);
+
+      // 1. Clear typed messages: understood instantly, no AI needed
+      if (kind === "text") {
+        const quick = quickUnderstand(text, items, customers);
+        if (quick) return res.json({ ...quick, actions: cleanActions(quick.actions, items, customers) });
+      }
+
+      // 2. Everything else: ask Gemini
+      const parts = [{
+        text: `Shop items:\n${JSON.stringify(items)}\n\nCustomers with credit: ${JSON.stringify(customers)}\n\nInput type: ${kind}`
+      }];
+      if (kind === "text") parts.push({ text: `Owner says: ${text.trim()}` });
+      else parts.push({ inlineData: { mimeType, data } });
+
+      const result = await callGemini({ instructions: AGENT_INSTRUCTIONS, parts, schema: AGENT_SCHEMA });
+
+      return res.json({
+        heard: String(result.heard || ""),
+        reply: String(result.reply || ""),
+        needsClarification: Boolean(result.needsClarification),
+        actions: cleanActions(result.actions, items, customers),
+        source: "ai"
+      });
+    } catch (err) {
+      logger.error("agent failed", err);
+      return res.status(500).json({ error: friendlyError(err) });
+    }
+  }
+);
+
+// ---------- /api/ask : customer questions on the shop page ----------
+exports.ask = onRequest(
+  { secrets: [GEMINI_API_KEY], memory: "256MiB", timeoutSeconds: 60, cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
+
+    const { shopId, question } = req.body || {};
+    if (typeof shopId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(shopId)) {
+      return res.status(400).json({ error: "Unknown shop." });
+    }
+    if (typeof question !== "string" || !question.trim() || question.length > 300) {
+      return res.status(400).json({ error: "Ask a short question (up to 300 characters)." });
+    }
+
+    try {
+      const shop = await db.doc(`shops/${shopId}`).get();
+      if (!shop.exists) return res.status(404).json({ error: "Unknown shop." });
+
+      const items = await loadItems(shopId);
+
+      // Simple questions are answered instantly from the stock list (no AI)
+      let result = quickAsk(question, items);
+      if (!result) {
+        if (tooManyAsks(shopId)) {
+          return res.status(429).json({ error: "Too many questions right now. Please try again in a minute." });
+        }
+        result = await callGemini({
+          instructions: ASK_INSTRUCTIONS,
+          parts: [{ text: `Shop items:\n${JSON.stringify(items)}\n\nCustomer asks: ${question.trim()}` }],
+          schema: ASK_SCHEMA
+        });
+      }
+
+      // Missed sale: log it so the owner gets a restock tip
+      if ((result.status === "out_of_stock" || result.status === "not_sold") && result.itemName) {
+        await db.collection(`shops/${shopId}/demandLog`).add({
+          item: String(result.itemName).slice(0, 80),
+          status: result.status,
+          question: question.trim().slice(0, 300),
+          askedAt: admin.firestore.FieldValue.serverTimestamp()
+        });
+      }
+
+      return res.json({ reply: String(result.reply || ""), status: result.status });
+    } catch (err) {
+      logger.error("ask failed", err);
+      return res.status(500).json({ error: friendlyError(err) });
+    }
+  }
+);

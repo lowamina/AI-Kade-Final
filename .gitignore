@@ -1,0 +1,14 @@
+# dependencies
+node_modules/
+
+# Firebase local files
+.firebase/
+*.log
+firebase-debug.*.log
+
+# SECRETS - never commit these
+functions/.secret.local
+.env.local
+
+# local test data from the emulators
+emulator-data/

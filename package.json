@@ -1,0 +1,11 @@
+{
+  "name": "ai-kade",
+  "private": true,
+  "description": "AI kade - your kade, online. Just send a voice note.",
+  "scripts": {
+    "test": "node tests/quick.test.js && node tests/backend.test.js",
+    "start": "firebase emulators:start --import=./emulator-data --export-on-exit",
+    "deploy": "firebase deploy",
+    "speedtest": "node tools/test-gemini.js"
+  }
+}
