@@ -107,6 +107,7 @@ const check = (name, ok, extra = "") => { ok ? pass++ : fail++; console.log(`  $
   check("'sold' and 'set total' actions kept", JSON.stringify(r.body.actions.slice(2)) === JSON.stringify([
     { type: "remove_qty", itemId: "eggs", qty: 4 }, { type: "set_qty", itemId: "sugar", qty: 0 }]), JSON.stringify(r.body.actions.slice(2)));
   check("team instructions sent to Gemini", sent?.systemInstruction.parts[0].text.includes("Never confuse low stock with out of stock"));
+  check("rule against inventing words from silent audio is sent", sent?.systemInstruction.parts[0].text.includes("Never treat them as what the owner said"));
   check("marked as AI answer", r.body.source === "ai");
 
   r = await call(agent, { kind: "text", text: "eka ivarai" }, "good-token");
@@ -118,7 +119,19 @@ const check = (name, ok, extra = "") => { ok ? pass++ : fail++; console.log(`  $
   check("stuck once → tries again automatically and works", r.code === 200 && geminiCalls.length === 2, `${r.code} calls=${geminiCalls.length}`);
   geminiCalls = []; geminiReply = () => timeout();
   r = await call(agent, { kind: "audio", mimeType: "audio/wav", data: "UklGRg==" }, "good-token");
-  check("stuck twice → clear 'took too long' message", r.code === 500 && /too long/.test(r.body.error), r.body.error);
+  check("stuck 3 times → clear message", r.code === 500 && /didn.t answer/.test(r.body.error) && geminiCalls.length === 3, `${r.body.error} calls=${geminiCalls.length}`);
+
+  // Google "high demand" (503): wait and retry. Skip the real waiting in tests.
+  const realSetTimeout = global.setTimeout;
+  global.setTimeout = (fn) => realSetTimeout(fn, 0);
+  geminiCalls = []; geminiReply = (b, n) => n === 1 ? geminiErr(503, "This model is currently experiencing high demand.")
+    : geminiOk({ heard: "", reply: "ok", needsClarification: false, actions: [] });
+  r = await call(agent, { kind: "audio", mimeType: "audio/wav", data: "UklGRg==" }, "good-token");
+  check("Google 'high demand' once → retries and works", r.code === 200 && geminiCalls.length === 2, `${r.code} calls=${geminiCalls.length}`);
+  geminiCalls = []; geminiReply = () => geminiErr(503, "This model is currently experiencing high demand.");
+  r = await call(agent, { kind: "audio", mimeType: "audio/wav", data: "UklGRg==" }, "good-token");
+  check("Google 'high demand' 3 times → clear 'overloaded' message", r.code === 500 && /overloaded/.test(r.body.error) && geminiCalls.length === 3, `${r.body.error} calls=${geminiCalls.length}`);
+  global.setTimeout = realSetTimeout;
   geminiReply = () => geminiErr(429, "Resource exhausted");
   r = await call(agent, { kind: "audio", mimeType: "audio/wav", data: "UklGRg==" }, "good-token");
   check("limit reached → clear message", /limit reached/.test(r.body.error), r.body.error);

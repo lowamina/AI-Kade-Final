@@ -41,7 +41,13 @@ export function initChat(uid) {
   async function ask(payload) {
     if (busy) return;
     busy = true;
-    const thinking = addBubble(`<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Thinking…`, "agent");
+    const thinking = addBubble(`<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span><span class="wait">Thinking…</span>`, "agent");
+    const started = Date.now();
+    const timer = setInterval(() => {
+      const secs = Math.round((Date.now() - started) / 1000);
+      const w = thinking.querySelector(".wait");
+      if (w) w.textContent = secs < 15 ? "Thinking…" : `Still waiting for Google's AI… ${secs}s (please keep this page open)`;
+    }, 1000);
     try {
       const result = await callApi("agent", payload, { withAuth: true });
       thinking.remove();
@@ -49,6 +55,7 @@ export function initChat(uid) {
     } catch (err) {
       thinking.innerHTML = `⚠️ ${esc(err.message)}`;
     } finally {
+      clearInterval(timer);
       busy = false;
     }
   }
@@ -87,7 +94,9 @@ export function initChat(uid) {
         try {
           ask({ kind: "audio", ...(await audioToWav(blob)) });
         } catch (err) {
-          addBubble("⚠️ Could not read the recording. Please try again.", "agent");
+          addBubble(err.code === "silent"
+            ? "🎤 I didn't hear anything. Hold the phone closer, speak, then tap Stop."
+            : "⚠️ Could not read the recording. Please try again.", "agent");
         }
       };
       recorder.start();

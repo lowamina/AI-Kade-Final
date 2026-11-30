@@ -20,8 +20,18 @@ export async function audioToWav(blob) {
   source.connect(offline.destination);
   source.start();
   const rendered = await offline.startRendering();
+  const samples = rendered.getChannelData(0);
 
-  const wav = encodeWav(rendered.getChannelData(0), rate);
+  // Silent or very short recordings make the AI invent words, so stop them here
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]));
+  if (decoded.duration < 0.6 || peak < 0.02) {
+    const err = new Error("No speech heard");
+    err.code = "silent";
+    throw err;
+  }
+
+  const wav = encodeWav(samples, rate);
   return { mimeType: "audio/wav", data: bufferToBase64(wav) };
 }
 

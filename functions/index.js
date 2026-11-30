@@ -28,6 +28,8 @@ const db = admin.firestore();
 
 const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
 const GEMINI_MODEL = defineString("GEMINI_MODEL", { default: "gemini-3-flash-preview" });
+// How much the model "thinks" first: minimal (fastest) or low. Some models only accept low.
+const GEMINI_THINKING = defineString("GEMINI_THINKING", { default: "minimal" });
 
 const ALLOWED_AUDIO = ["audio/wav", "audio/mp3", "audio/mpeg", "audio/aac", "audio/ogg", "audio/flac", "audio/aiff"];
 const ALLOWED_IMAGE = ["image/jpeg", "image/png", "image/webp"];
@@ -38,7 +40,8 @@ const ACTION_TYPES = new Set(AGENT_SCHEMA.properties.actions.items.properties.ty
 // Gemini 3 models "think" before answering by default, which is slow.
 // Shop updates are simple, so we ask for the least thinking ("minimal").
 // If the model doesn't accept "minimal", we try once more with "low".
-async function callGemini({ instructions, parts, schema }, level = "minimal", attempt = 1) {
+async function callGemini({ instructions, parts, schema }, level = null, attempt = 1) {
+  level = level || GEMINI_THINKING.value() || "minimal";
   const model = GEMINI_MODEL.value();
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
   const thinking = model.startsWith("gemini-3") ? { thinkingConfig: { thinkingLevel: level } } : {};
@@ -47,7 +50,7 @@ async function callGemini({ instructions, parts, schema }, level = "minimal", at
   try {
     response = await fetch(url, {
       method: "POST",
-      signal: AbortSignal.timeout(25000),   // stop waiting after 25 seconds
+      signal: AbortSignal.timeout(80000),   // wait up to 80 seconds per try
       headers: {
         "Content-Type": "application/json",
         "x-goog-api-key": GEMINI_API_KEY.value()
@@ -65,9 +68,9 @@ async function callGemini({ instructions, parts, schema }, level = "minimal", at
     });
   } catch (err) {
     // Free-tier requests sometimes get stuck in Google's queue.
-    // If the first try times out, try once more (it usually goes through fast).
-    if ((err.name === "TimeoutError" || err.name === "AbortError") && attempt === 1) {
-      return callGemini({ instructions, parts, schema }, level, 2);
+    // Up to 3 tries in total (about 4 minutes), inside the function's 5-minute limit.
+    if ((err.name === "TimeoutError" || err.name === "AbortError") && attempt < 3) {
+      return callGemini({ instructions, parts, schema }, level, attempt + 1);
     }
     throw err;
   }
@@ -76,6 +79,12 @@ async function callGemini({ instructions, parts, schema }, level = "minimal", at
     const detail = await response.text();
     if (response.status === 400 && level === "minimal" && /thinking/i.test(detail)) {
       return callGemini({ instructions, parts, schema }, "low", attempt);
+    }
+    // 500 / 502 / 503 / 504: Google is overloaded ("high demand"). These spikes are
+    // usually short, so wait a few seconds and try again (up to 3 tries in total).
+    if (response.status >= 500 && attempt < 3) {
+      await new Promise(r => setTimeout(r, attempt === 1 ? 3000 : 8000));
+      return callGemini({ instructions, parts, schema }, level, attempt + 1);
     }
     throw new Error(`Gemini error ${response.status}: ${detail.slice(0, 500)}`);
   }
@@ -90,13 +99,13 @@ async function callGemini({ instructions, parts, schema }, level = "minimal", at
 function friendlyError(err) {
   const msg = String(err && err.message || err);
   if (err && (err.name === "TimeoutError" || err.name === "AbortError")) {
-    return "The AI took too long to answer. Try a shorter voice note or type it instead.";
+    return "Google's AI didn't answer within 4 minutes (the free tier is very busy right now). Please send it again, or type it for an instant reply.";
   }
   if (msg.includes("Gemini error 404")) return "AI model not available. Check GEMINI_MODEL in functions/.env (now: " + GEMINI_MODEL.value() + ").";
   if (msg.includes("Gemini error 429")) return "AI limit reached (free tier: 5 per minute, 20 per day). Wait a minute, or try again tomorrow.";
   if (msg.includes("Gemini error 403") || msg.includes("API key") || msg.includes("API_KEY")) return "The Gemini API key is missing or not valid. Check the GEMINI_API_KEY secret.";
   if (msg.includes("Gemini error 400")) return "The AI rejected the request: " + msg.replace(/^.*?Gemini error 400:\s*/, "").slice(0, 200);
-  if (msg.includes("Gemini error 5")) return "The AI service is busy right now. Try again in a minute.";
+  if (msg.includes("Gemini error 5")) return "Google's AI is overloaded right now (high demand). It tried 3 times. Please try again in a few minutes, or type the message for an instant reply.";
   if (msg.includes("JSON")) return "The AI answered in an unexpected format. Please try again.";
   return "Something went wrong: " + msg.slice(0, 200);
 }
@@ -184,8 +193,10 @@ function cleanActions(actions, items, customers = []) {
       case "add_credit":
       case "add_payment":
         if (typeof a.customer === "string" && a.customer.trim() && positive(a.amount)) {
-          out.push({ type: a.type, customer: sameCustomer(a.customer).slice(0, 60), amount: Math.round(a.amount),
-            ...(typeof a.note === "string" && a.note.trim() ? { note: a.note.trim().slice(0, 100) } : {}) });
+          out.push({
+            type: a.type, customer: sameCustomer(a.customer).slice(0, 60), amount: Math.round(a.amount),
+            ...(typeof a.note === "string" && a.note.trim() ? { note: a.note.trim().slice(0, 100) } : {})
+          });
         }
         break;
     }
@@ -205,7 +216,7 @@ function tooManyAsks(shopId, perMinute = 10) {
 
 // ---------- /api/agent : owner voice notes, bill photos, text ----------
 exports.agent = onRequest(
-  { secrets: [GEMINI_API_KEY], memory: "512MiB", timeoutSeconds: 120, cors: true },
+  { secrets: [GEMINI_API_KEY], memory: "512MiB", timeoutSeconds: 300, cors: true },
   async (req, res) => {
     if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
 
@@ -266,7 +277,7 @@ exports.agent = onRequest(
 
 // ---------- /api/ask : customer questions on the shop page ----------
 exports.ask = onRequest(
-  { secrets: [GEMINI_API_KEY], memory: "256MiB", timeoutSeconds: 60, cors: true },
+  { secrets: [GEMINI_API_KEY], memory: "256MiB", timeoutSeconds: 300, cors: true },
   async (req, res) => {
     if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
 

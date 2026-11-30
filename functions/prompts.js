@@ -1,11 +1,14 @@
 // =====================================================
 // AI kade - system instructions ("the brain") for Gemini
-// Special hats for Raveen brother
+//
 // Based on the team's system instruction document, adapted to what the
 // app can actually do. Test changes in the Google AI Studio playground
 // (paste AGENT_INSTRUCTIONS into "System instructions"), then update here.
-
-
+//
+// AGENT_INSTRUCTIONS → owner chat (voice notes, bill photos, unclear text)
+// ASK_INSTRUCTIONS   → customer questions on the shop page
+// Words for items and actions come from words.js (one place to add more).
+// =====================================================
 
 const { ITEM_WORDS, ACTION_WORDS, STOCK_PHRASES } = require("./words");
 
@@ -144,6 +147,9 @@ Damaged and unsuitable stock:
 4. If a product name, quantity, unit or amount is unclear, ask the owner to repeat only
    that part (needsClarification true, no actions).
 5. Never prepare a change based on uncertain audio.
+6. If the audio is silent, too short, only noise, or has no clear speech, set "heard" to "",
+   needsClarification to true, return no actions, and ask the owner to send it again.
+7. The EXAMPLES below are only examples. Never treat them as what the owner said.
 
 # BILL PHOTOS (printed or handwritten)
 

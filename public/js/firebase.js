@@ -28,7 +28,15 @@ if (USE_EMULATORS && isLocal) {
   connectFirestoreEmulator(db, "127.0.0.1", 8080);
 }
 
-// Call our backend (/api/agent, /api/ask). Owner calls send the login token.
+// Our backend's address. We call the functions directly, not through the website's
+// /api/... route, because that route cuts every request off after 60 seconds.
+const FUNCTIONS_REGION = "us-central1";
+const FUNCTIONS_URL = USE_EMULATORS && isLocal
+  ? `http://127.0.0.1:5001/${firebaseConfig.projectId}/${FUNCTIONS_REGION}`
+  : `https://${FUNCTIONS_REGION}-${firebaseConfig.projectId}.cloudfunctions.net`;
+
+// Call our backend (agent, ask). Owner calls send the login token.
+// There is no time limit here: it waits until the backend answers.
 export async function callApi(path, body, { withAuth = false } = {}) {
   const headers = { "Content-Type": "application/json" };
   if (withAuth) {
@@ -37,7 +45,7 @@ export async function callApi(path, body, { withAuth = false } = {}) {
   }
   let response;
   try {
-    response = await fetch(`/api/${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+    response = await fetch(`${FUNCTIONS_URL}/${path}`, { method: "POST", headers, body: JSON.stringify(body) });
   } catch {
     throw new Error("No internet connection. Check your connection and try again.");
   }
