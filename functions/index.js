@@ -30,6 +30,8 @@ const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
 const GEMINI_MODEL = defineString("GEMINI_MODEL", { default: "gemini-3-flash-preview" });
 // How much the model "thinks" first: minimal (fastest) or low. Some models only accept low.
 const GEMINI_THINKING = defineString("GEMINI_THINKING", { default: "minimal" });
+// Backup models, used in this order when the main model is overloaded
+const GEMINI_FALLBACK_MODELS = defineString("GEMINI_FALLBACK_MODELS", { default: "gemini-3.6-flash,gemini-3.5-flash-lite" });
 
 const ALLOWED_AUDIO = ["audio/wav", "audio/mp3", "audio/mpeg", "audio/aac", "audio/ogg", "audio/flac", "audio/aiff"];
 const ALLOWED_IMAGE = ["image/jpeg", "image/png", "image/webp"];
@@ -38,13 +40,25 @@ const ACTION_TYPES = new Set(AGENT_SCHEMA.properties.actions.items.properties.ty
 
 // ---------- Gemini call (REST, no extra library needed) ----------
 // Gemini 3 models "think" before answering by default, which is slow.
-// Shop updates are simple, so we ask for the least thinking ("minimal").
-// If the model doesn't accept "minimal", we try once more with "low".
-async function callGemini({ instructions, parts, schema }, level = null, attempt = 1) {
+// Shop updates are simple, so we ask for little thinking (GEMINI_THINKING in .env).
+// If a model doesn't accept that level, we try "low", then no thinking setting.
+//
+// Backup models: when the main model is overloaded ("high demand" 503) or stuck,
+// the same request is sent to the next model in GEMINI_FALLBACK_MODELS.
+function modelList() {
+  const list = [GEMINI_MODEL.value(), ...String(GEMINI_FALLBACK_MODELS.value() || "").split(",")]
+    .map(m => m.trim()).filter(Boolean);
+  return [...new Set(list)];
+}
+
+async function callGemini({ instructions, parts, schema }, level = null, attempt = 1, models = null, stuck = 0) {
+  models = models || modelList();
   level = level || GEMINI_THINKING.value() || "minimal";
-  const model = GEMINI_MODEL.value();
+  const model = models[0];
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-  const thinking = model.startsWith("gemini-3") ? { thinkingConfig: { thinkingLevel: level } } : {};
+  const thinking = model.startsWith("gemini-3") && level !== "off" ? { thinkingConfig: { thinkingLevel: level } } : {};
+  const req = { instructions, parts, schema };
+  const nextModel = (st = stuck) => callGemini(req, GEMINI_THINKING.value() || "minimal", 1, models.slice(1), st);
 
   let response;
   try {
@@ -67,24 +81,32 @@ async function callGemini({ instructions, parts, schema }, level = null, attempt
       })
     });
   } catch (err) {
-    // Free-tier requests sometimes get stuck in Google's queue.
-    // Up to 3 tries in total (about 4 minutes), inside the function's 5-minute limit.
-    if ((err.name === "TimeoutError" || err.name === "AbortError") && attempt < 3) {
-      return callGemini({ instructions, parts, schema }, level, attempt + 1);
+    // Stuck in Google's queue: move to the backup model (or try once more).
+    // At most 3 tries of 80 s in total, inside the function's 5-minute limit.
+    if (err.name === "TimeoutError" || err.name === "AbortError") {
+      if (stuck + 1 < 3) {
+        return models.length > 1 ? nextModel(stuck + 1) : callGemini(req, level, attempt + 1, models, stuck + 1);
+      }
     }
     throw err;
   }
 
   if (!response.ok) {
     const detail = await response.text();
-    if (response.status === 400 && level === "minimal" && /thinking/i.test(detail)) {
-      return callGemini({ instructions, parts, schema }, "low", attempt);
+    if (response.status === 400 && /thinking/i.test(detail) && level !== "off") {
+      return callGemini(req, level === "minimal" ? "low" : "off", attempt, models, stuck);
     }
-    // 500 / 502 / 503 / 504: Google is overloaded ("high demand"). These spikes are
-    // usually short, so wait a few seconds and try again (up to 3 tries in total).
-    if (response.status >= 500 && attempt < 3) {
-      await new Promise(r => setTimeout(r, attempt === 1 ? 3000 : 8000));
-      return callGemini({ instructions, parts, schema }, level, attempt + 1);
+    // 500 / 502 / 503 / 504: Google is overloaded ("high demand"). Wait a few seconds
+    // and try again once, then switch to the backup model.
+    if (response.status >= 500) {
+      if (attempt < 2) {
+        await new Promise(r => setTimeout(r, 3000));
+        return callGemini(req, level, attempt + 1, models, stuck);
+      }
+      if (models.length > 1) {
+        console.warn(`${model} is overloaded, switching to ${models[1]}`);
+        return nextModel();
+      }
     }
     throw new Error(`Gemini error ${response.status}: ${detail.slice(0, 500)}`);
   }
@@ -106,7 +128,7 @@ function friendlyError(err) {
   if (msg.includes("Gemini error 429")) return "This demo has reached its Gemini AI usage limit for now. Please wait a minute and try again. Typed messages like \"parippu 250 awa\" still work instantly.";
   if (msg.includes("Gemini error 403") || msg.includes("API key") || msg.includes("API_KEY")) return "The Gemini API key is missing or not valid. Check the GEMINI_API_KEY secret.";
   if (msg.includes("Gemini error 400")) return "The AI rejected the request: " + msg.replace(/^.*?Gemini error 400:\s*/, "").slice(0, 200);
-  if (msg.includes("Gemini error 5")) return "Google's AI is overloaded right now (high demand). It tried 3 times. Please try again in a few minutes, or type the message for an instant reply.";
+  if (msg.includes("Gemini error 5")) return "Google's AI is overloaded right now (high demand). It tried the main and backup AI models. Please try again in a few minutes, or type the message for an instant reply.";
   if (msg.includes("JSON")) return "The AI answered in an unexpected format. Please try again.";
   return "Something went wrong: " + msg.slice(0, 200);
 }
