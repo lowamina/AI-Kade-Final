@@ -95,6 +95,11 @@ body {
   min-height: 44px;
 }
 
+/* =====================================================
+   Landing page (index.html)
+   Everything is scoped under body.landing so it does not
+   change the shop and owner pages (they use Bootstrap).
+   ===================================================== */
 :root {
   --saffron: #f6b81a;
   --green: #1e7d4f;

@@ -27,7 +27,7 @@ ai-kade/
     .secret.local         GEMINI_API_KEY for local testing (never committed)
   tests/                  ← run with: npm test   (no internet needed)
     quick.test.js         44 phrase tests: Sinhala, Singlish, Tamil, naya, sold, questions
-    backend.test.js       28 backend tests: security, AI path, errors, retries, limits
+    backend.test.js       31 backend tests: security, AI path, errors, retries, limits
   tools/
     test-gemini.js        checks how fast Gemini answers from your laptop
   firestore.rules         security rules
@@ -89,7 +89,7 @@ Laptop and live site run separate copies: a change reaches the live site only af
 ```
 npm test
 ```
-Runs 72 tests with a fake Firebase and a fake Gemini, so they need no internet, packages or key. They check every phrase type, security, the AI path, error handling and limits. A full browser test of the whole app (login, Stock, Naya pota, chat, voice, photo, shop page, a second owner) also passed with 50/50 checks during development.
+Runs 75 tests with a fake Firebase and a fake Gemini, so they need no internet, packages or key. They check every phrase type, security, the AI path, error handling and limits. A full browser test of the whole app (login, Stock, Naya pota, chat, voice, photo, shop page, a second owner) also passed with 52/52 checks during development.
 
 What the tests can't check is the real Gemini's understanding of real Sinhala and Tamil voice notes. Check that by hand with the list below.
 

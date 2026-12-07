@@ -113,6 +113,24 @@ const check = (name, ok, extra = "") => { ok ? pass++ : fail++; console.log(`  $
   r = await call(agent, { kind: "text", text: "eka ivarai" }, "good-token");
   check("unclear typed text goes to Gemini", geminiCalls.length === 2 && r.body.source === "ai");
 
+  geminiReply = () => geminiOk({ heard: "Sunil aiya rupiyal 500k nayai.", reply: "සුනිල් අයියාගේ නය පොතට රු. 500ක් එකතු කරන්නද?", needsClarification: false, actions: [] });
+  r = await call(agent, { kind: "audio", mimeType: "audio/wav", data: "UklGRg==" }, "good-token");
+  check("AI asks to confirm but forgets the change → change prepared anyway", JSON.stringify(r.body.actions) === JSON.stringify([{ type: "add_credit", customer: "Sunil aiya", amount: 500 }]), JSON.stringify(r.body));
+  geminiReply = () => geminiOk({ heard: "kilo ekak wikuna", reply: "මොන භාණ්ඩයද?", needsClarification: true, actions: [] });
+  r = await call(agent, { kind: "audio", mimeType: "audio/wav", data: "UklGRg==" }, "good-token");
+  check("AI's real question (no item named) is kept, nothing guessed", r.body.actions.length === 0 && r.body.needsClarification === true, JSON.stringify(r.body));
+  check("rule 'never choose an item the owner did not name' is sent", geminiCalls.at(-1).body.systemInstruction.parts[0].text.includes("Never choose an item the owner did not name"));
+  geminiCalls = [];
+  geminiReply = () => geminiOk({ heard: "Samantha 10k badu nayata gaththa", reply: "කීයක වටිනා බඩුද?", needsClarification: true, actions: [] });
+  r = await call(agent, { kind: "audio", mimeType: "audio/wav", data: "UklGRg==" }, "good-token");
+  check("'10k badu naya' (goods, no rupees) → AI's question kept, no Rs. 10 entry", r.body.actions.length === 0 && r.body.needsClarification === true && geminiCalls.length === 1, JSON.stringify(r.body));
+  geminiCalls = [];
+  geminiReply = (b, n) => n === 1
+    ? geminiOk({ heard: "coca cola bothal pahak aluthen awa", reply: "කොකාකෝලා බෝතල් 5ක් එකතු කරන්නද?", needsClarification: false, actions: [] })
+    : geminiOk({ heard: "coca cola bothal pahak aluthen awa", reply: "කොකාකෝලා 5ක් එකතු කරන්නද?", needsClarification: false, actions: [{ type: "add_item", name: "Coca Cola 1L", qty: 5, inStock: true }] });
+  r = await call(agent, { kind: "audio", mimeType: "audio/wav", data: "UklGRg==" }, "good-token");
+  check("AI forgets the change for a new item → asks once more → Save button", geminiCalls.length === 2 && r.body.actions[0]?.type === "add_item", `${geminiCalls.length} ${JSON.stringify(r.body)}`);
+
   console.log("When Gemini has problems");
   geminiCalls = []; geminiReply = (b, n) => n === 1 ? timeout() : geminiOk({ heard: "", reply: "ok", needsClarification: false, actions: [] });
   r = await call(agent, { kind: "audio", mimeType: "audio/wav", data: "UklGRg==" }, "good-token");
@@ -134,7 +152,7 @@ const check = (name, ok, extra = "") => { ok ? pass++ : fail++; console.log(`  $
   global.setTimeout = realSetTimeout;
   geminiReply = () => geminiErr(429, "Resource exhausted");
   r = await call(agent, { kind: "audio", mimeType: "audio/wav", data: "UklGRg==" }, "good-token");
-  check("limit reached → clear message", /limit reached/.test(r.body.error), r.body.error);
+  check("limit reached → clear message", /usage limit/.test(r.body.error), r.body.error);
   geminiReply = () => geminiErr(404, "model not found");
   r = await call(agent, { kind: "audio", mimeType: "audio/wav", data: "UklGRg==" }, "good-token");
   check("wrong model → clear message with the model name", /model not available.*gemini-3-flash-preview/.test(r.body.error), r.body.error);

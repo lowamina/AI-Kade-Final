@@ -102,7 +102,8 @@ function friendlyError(err) {
     return "Google's AI didn't answer within 4 minutes (the free tier is very busy right now). Please send it again, or type it for an instant reply.";
   }
   if (msg.includes("Gemini error 404")) return "AI model not available. Check GEMINI_MODEL in functions/.env (now: " + GEMINI_MODEL.value() + ").";
-  if (msg.includes("Gemini error 429")) return "AI limit reached (free tier: 5 per minute, 20 per day). Wait a minute, or try again tomorrow.";
+  if (msg.includes("Gemini error 402")) return "This demo's Gemini AI credit has run out for now, so voice notes and bill photos can't be read. The app itself is fine: typed messages like \"parippu 250 awa\" still work instantly.";
+  if (msg.includes("Gemini error 429")) return "This demo has reached its Gemini AI usage limit for now. Please wait a minute and try again. Typed messages like \"parippu 250 awa\" still work instantly.";
   if (msg.includes("Gemini error 403") || msg.includes("API key") || msg.includes("API_KEY")) return "The Gemini API key is missing or not valid. Check the GEMINI_API_KEY secret.";
   if (msg.includes("Gemini error 400")) return "The AI rejected the request: " + msg.replace(/^.*?Gemini error 400:\s*/, "").slice(0, 200);
   if (msg.includes("Gemini error 5")) return "Google's AI is overloaded right now (high demand). It tried 3 times. Please try again in a few minutes, or type the message for an instant reply.";
@@ -193,10 +194,8 @@ function cleanActions(actions, items, customers = []) {
       case "add_credit":
       case "add_payment":
         if (typeof a.customer === "string" && a.customer.trim() && positive(a.amount)) {
-          out.push({
-            type: a.type, customer: sameCustomer(a.customer).slice(0, 60), amount: Math.round(a.amount),
-            ...(typeof a.note === "string" && a.note.trim() ? { note: a.note.trim().slice(0, 100) } : {})
-          });
+          out.push({ type: a.type, customer: sameCustomer(a.customer).slice(0, 60), amount: Math.round(a.amount),
+            ...(typeof a.note === "string" && a.note.trim() ? { note: a.note.trim().slice(0, 100) } : {}) });
         }
         break;
     }
@@ -260,14 +259,38 @@ exports.agent = onRequest(
       else parts.push({ inlineData: { mimeType, data } });
 
       const result = await callGemini({ instructions: AGENT_INSTRUCTIONS, parts, schema: AGENT_SCHEMA });
+      const heard = String(result.heard || "");
+      let actions = cleanActions(result.actions, items, customers);
+      let reply = String(result.reply || "");
+      let needsClarification = Boolean(result.needsClarification);
 
-      return res.json({
-        heard: String(result.heard || ""),
-        reply: String(result.reply || ""),
-        needsClarification: Boolean(result.needsClarification),
-        actions: cleanActions(result.actions, items, customers),
-        source: "ai"
-      });
+      // Sometimes the AI says "shall I add it?" but forgets to send the change, so the
+      // owner gets no Save button. When it is NOT asking for missing information:
+      //   1. if what it heard is a clear instruction, prepare it here (instant, free);
+      //   2. otherwise ask the AI once more, using its own transcript.
+      // A real question (needsClarification true) is always kept: we never guess.
+      if (!actions.length && !needsClarification && heard) {
+        const quick = quickUnderstand(heard, items, customers);
+        const fixed = quick ? cleanActions(quick.actions, items, customers) : [];
+        if (fixed.length) {
+          actions = fixed;
+          reply = quick.reply;
+        } else {
+          const again = await callGemini({
+            instructions: AGENT_INSTRUCTIONS,
+            parts: [
+              parts[0],
+              { text: `Owner says: ${heard}\n\nYour last answer asked the owner to confirm but had NO actions, so the owner had no Save button. Return the actions now. If information is really missing, set needsClarification to true and ask.` }
+            ],
+            schema: AGENT_SCHEMA
+          });
+          actions = cleanActions(again.actions, items, customers);
+          needsClarification = Boolean(again.needsClarification);
+          reply = String(again.reply || reply);
+        }
+      }
+
+      return res.json({ heard, reply, needsClarification, actions, source: "ai" });
     } catch (err) {
       logger.error("agent failed", err);
       return res.status(500).json({ error: friendlyError(err) });

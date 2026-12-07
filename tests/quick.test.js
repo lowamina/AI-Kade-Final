@@ -62,6 +62,13 @@ check("සුනිල් අයියාට 500ක් නය", acts("සුන�
 check("Tamil: ravi anna 300 kadan", acts("ravi anna 300 kadan"), [{ type: "add_credit", customer: "Ravi anna", amount: 300 }]);
 check("SUNIL AIYA 100 gewwa (existing name kept)", acts("SUNIL AIYA 100 gewwa"), [{ type: "add_payment", customer: "Sunil aiya", amount: 100 }]);
 
+check("rupiyal + nayai", acts("Sunil aiya rupiyal 500k nayai."), [{ type: "add_credit", customer: "Sunil aiya", amount: 500 }]);
+check("Rs. 500 naya", acts("Nimal mamata Rs. 500 naya"), [{ type: "add_credit", customer: "Nimal mama", amount: 500 }]);
+check("rupiyal gewwa", acts("Nimal mama rupiyal 200k gewwa"), [{ type: "add_payment", customer: "Nimal mama", amount: 200 }]);
+check("kilo ekak wikuna (no item) → AI", acts("kilo ekak wikuna"), null);
+check("10k badu naya (goods, not rupees) → AI", acts("Samantha 10k badu nayata gaththa"), null);
+check("sini 2k naya (item count, not rupees) → AI", acts("Samantha sini 2k nayata"), null);
+
 console.log("Unclear → goes to the AI (never guesses)");
 check("eka ivarai", acts("eka ivarai"), null);
 check("hello", acts("hello"), null);

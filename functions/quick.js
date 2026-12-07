@@ -29,9 +29,13 @@ function normalise(text) {
   return " " + String(text).toLowerCase()
     .replace(/[“”"'`’]/g, " ")
     .replace(/(\d)\s*(k|ක්|ක|ak)(?=\s|$)/g, "$1 ")   // "30k" / "30ක්" → "30" (Sinhala suffix, not thousands)
+    .replace(/(^|\s)(rupiyal|rupiyala|rupees|rupee|rs|ru|රුපියල්|රු|ரூபாய்|ரூ)(?=\s|$)/gu, " ")   // "rupiyal 500" → "500"
     .replace(/\s+/g, " ")
     .trim() + " ";
 }
+
+// Words for "goods / things": a number next to them is a count, not rupees
+const GOODS_WORDS = ["badu", "baduth", "badu tika", "බඩු", "saaman", "saamaan", "சாமான்", "items", "goods"];
 
 const has = (clause, phrase) => clause.includes(" " + phrase.toLowerCase() + " ");
 
@@ -103,7 +107,8 @@ function label(found) {
  * @returns {object|null}     { heard, reply, needsClarification, actions, source } or null
  */
 function quickUnderstand(text, items, customers = []) {
-  const clauses = splitClauses(text);
+  // "Rs. 500" / "රු. 500": drop the short form so its dot doesn't split the sentence
+  const clauses = splitClauses(String(text).replace(/(^|\s)(rs|ru|රු|ரூ)\.\s*(?=\d)/giu, "$1"));
   if (!clauses.length || clauses.length > 8) return null;
 
   const actions = [];
@@ -119,6 +124,9 @@ function quickUnderstand(text, items, customers = []) {
 
     if (type === "credit" || type === "paid") {
       if (!(n > 0)) return null;
+      // "Samantha 10k badu nayata" = 10 GOODS on credit, not Rs. 10. The amount is
+      // unclear, so let the AI ask. Same if an item is named ("sini 2k nayata").
+      if (GOODS_WORDS.some(w => has(clause, w)) || findItem(clause, items)) return null;
       const customer = customerIn(clause, customers);
       if (!customer) return null;
       const amount = Math.round(n);

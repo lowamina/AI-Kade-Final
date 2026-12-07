@@ -33,7 +33,7 @@ const ACTION_WORDS = {
            "stock na", "stock nehe", "out", "finished", "sold out", "over"],
   came:   ["awa", "aawa", "ava", "ආවා", "genawa", "gennuwa", "ගෙනාවා", "aragena", "vanthuchu", "vanthathu", "vandhuchu",
            "வந்துச்சு", "வந்தது", "came", "arrived", "received"],
-  credit: ["naya", "naye", "nayata", "නය", "නයට", "kadan", "kadana", "கடன்", "credit", "on credit"],
+  credit: ["naya", "naye", "nayai", "nayak", "nayata", "නය", "නයයි", "නයට", "kadan", "kadana", "கடன்", "credit", "on credit"],
   sold:   ["wikununa", "vikununa", "wikunuwa", "vikunuwa", "විකුණුවා", "විකිණුණා", "vithuchu", "vitthuchu", "விற்றது",
            "விற்றுச்சு", "sold"],
   paid:   ["gewwa", "gevva", "geuwa", "ewwa", "ගෙව්වා", "kuduthaan", "kuduththar", "kuduthar", "koduthar", "குடுத்தார்",
