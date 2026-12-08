@@ -202,7 +202,7 @@ export function initChat(uid) {
           if (existing) {
             batch.update(itemRef(id), a.qty
               ? { qty: increment(a.qty), inStock: true, updatedAt: now }
-              : { inStock: true, updatedAt: now });
+              : { inStock: a.inStock !== false, updatedAt: now });
           } else {
             batch.set(itemRef(id), {
               name: a.name.trim(),

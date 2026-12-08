@@ -1,131 +1,226 @@
 # AI kade
 
-Your kade, online. Just send a voice note.
+**Your kade, online. Just send a voice note.**
+ඔබේ කඩේ online කරන්න — voice note එකක් යවන්න විතරයි.
 
-A Sri Lankan kade owner keeps an online shop up to date by sending Sinhala, Tamil or Singlish voice notes, bill photos or short texts. Clear typed messages are understood instantly; voice notes, bill photos and anything unclear go to Google Gemini. The owner confirms every change with one tap. Customers see live stock and can ask "sini thiyenawada?" on the shop page. Built for DevFest Sri Lanka 2026 · AI Kasthiram by the Prompt Kasthirams team.
+AI kade lets a small Sri Lankan grocery shop (kade) owner run an online shop by sending **Sinhala, Tamil or Singlish voice notes, bill photos or short texts**. A Google Gemini agent turns what the owner says into stock, price and credit (naya) changes, and the owner confirms each one with a single tap. Customers see live stock and can ask *"sini thiyenawada?"* before they walk over.
+
+Built for **DevFest Sri Lanka 2026 · AI Kasthiram** by the **Prompt Kasthirams** team.
+
+| | |
+| --- | --- |
+| **Live app** | https://ai-kade.web.app |
+| **Demo video** | https://youtu.be/hlD5TGHCKQY |
+| **Source code** | https://github.com/lowamina/AI-Kade-Finala |
+| **Track** | Future of Work,Language & Local Knowledge |
+| **Team** | Prompt Kasthirams:  Lowamina Pigera , Raveen Fernando ,  Navanjana Kiriarachchi ,  Sanula Dilneth  |
+
+[![Watch the AI kade demo](https://img.youtube.com/vi/hlD5TGHCKQY/hqdefault.jpg)](https://youtu.be/hlD5TGHCKQY)
+
+*Click the picture to watch the demo video.*
+
+---
+
+## The problem
+
+- Most kade owners keep stock in their head and credit in a paper **naya pota**.
+- Customers walk over and find the item is finished.
+- Owners lose track of who owes what.
+- Shop apps expect typing, in English, on a small phone, while the owner is serving customers.
+
+## What AI kade does
+
+| Feature | How the owner uses it |
+| --- | --- |
+| 🎤 **Voice stock updates** | *"pan iwarai, bithtara 30k awa"* → bread out of stock, eggs +30 |
+| 📷 **Bill photo to stock** | Snap the distributor's bill; every line becomes a stock update |
+| 📒 **Digital naya pota** | *"Sunil aiyata rupiyal 500 naya"* → Sunil aiya owes Rs. 500; balances add up by themselves |
+| 🛒 **Live shop page** | Customers see what is in stock right now, with prices |
+| 💬 **Ask the kade** | Customers ask in Sinhala, Tamil or English: *"sini thiyenawada?"*, *"சீனி இருக்கா?"* |
+| 📉 **Missed sales** | When customers ask for something that is out, it is counted, so the owner knows what to restock |
+
+The owner always sees **"I heard: …"** and the suggested changes, and nothing is saved until they tap **✅ Save**.
+
+## How it works
+
+```
+Owner: voice note / bill photo / text
+        │
+        ▼
+Browser ── audio → WAV, photo → JPEG ──► Cloud Function /agent  (checks the owner's login)
+                                              │
+                         clear typed text ────┤──── voice, photo, unclear text
+                                              │
+                    quick.js (instant ⚡)      │      Gemini API (JSON actions)
+                                              ▼
+                     Safety checks: remove impossible actions, match existing items/customers
+                                              │
+                                              ▼
+                     Owner taps ✅ Save ──► Firestore ──► Shop page updates live
+                                                              │
+                     Customer asks "sini thiyenawada?" ──► Cloud Function /ask ──► answer + missed-sale log
+```
+
+## Google AI and technology used
+
+- **Gemini API** (`gemini-3.8-flash`, with `gemini-3.6-flash` and `gemini-3.5-flash-lite` as automatic backups when Google is overloaded)
+  - understands **audio, images and text** in one call, including code-mixed Sinhala, Tamil and Singlish
+  - knows that the Sinhala suffix "k" (*"30k"* = *"30ක්"*) is not thousands
+  - returns **structured JSON** (a response schema), so every answer is an exact action: `set_stock`, `add_qty`, `remove_qty`, `set_qty`, `set_price`, `add_item`, `add_credit`, `add_payment`
+- **Google AI Studio**: used to write and test the system instructions with real kade phrases
+- **Google Antigravity**: the IDE the project was built in
+- **Firebase**: Hosting, Authentication (Google sign-in), Firestore, Cloud Functions (Node 22) and Secret Manager
+
+## Responsible AI and security
+
+- **The AI only prepares changes.** Nothing is saved until the owner confirms with ✅ Save.
+- **It asks instead of guessing.** If no item is named (*"kilo ekak wikuna"*), the audio is silent, or an amount is unclear (*"10k badu naya"* = 10 goods, not Rs. 10), it asks a question and changes nothing.
+- **It never swaps items.** *"pol gedi"* (coconut) is never turned into bread.
+- **Private credit book.** The naya pota can only be read by the shop's owner (Firestore security rules).
+- **Each shop belongs to one owner.** Only that Google account can change its items, prices and naya pota.
+- **The API key is never in the website or on GitHub.** It is kept in Firebase Secrets (live) and a git-ignored file (laptop).
+- **Limits on public questions.** "Ask the kade" allows 10 AI questions per minute per shop.
+- **Safe display.** Names and notes are escaped before they are shown.
+
+## About the live demo and AI credits
+
+The live demo runs on the **Gemini API credits provided by DevFest Sri Lanka** for this hackathon. These credits are limited, so:
+
+- If a voice note or bill photo shows **"This demo's Gemini AI credit has run out"** or **"usage limit"**, the demo's AI credit or quota is used up for now. It is **not** a bug in AI kade; the app itself keeps working.
+- At busy times, Google's AI can return **"high demand" (503)**. The app retries and switches to a backup Gemini model automatically.
+- **Works without the AI:** sign-in, the shop page, live stock, the naya pota, adding items by hand, and clear typed messages, which are answered instantly (⚡):
+  - `parippu 250 awa`: adds 250 dhal
+  - `pan iwarai`: bread is out of stock
+  - `Sunil aiyata 500 naya`: adds Rs. 500 credit for Sunil aiya
+
+The **demo video** shows every feature working with the credits active.
+
+## Try it (for judges)
+
+1. Open **https://ai-kade.web.app** → **I'm the shop owner** → sign in with Google.
+2. Create a shop and add 3–4 items in **📦 Stock** (bread, eggs, sugar, dhal).
+3. In **💬 Chat**, type or say:
+
+| Say or type | What happens |
+| --- | --- |
+| `pan iwarai` | Bread: out of stock |
+| `bithtara 30k awa` | Eggs +30 |
+| `parippu 2k wikununa` | Dhal −2 (sold) |
+| `sini 300 karanna` | Sugar price Rs. 300 |
+| `Sunil aiyata rupiyal 500 naya` | Naya: Sunil aiya Rs. 500 |
+| `Sunil aiya rupiyal 200 gewwa` | Sunil aiya paid Rs. 200 |
+| `முட்டை 24 வந்துச்சு` (Tamil) | Eggs +24 |
+| 📷 a distributor bill | One update per line |
+
+4. Tap **Copy shop link**, open it, and ask **"sini thiyenawada?"** in *Ask the kade*.
+
+## Proof for bonus points
+
+All screenshots are in [`docs/proof/`](docs/proof/). Personal email addresses are blurred.
+
+### Gemini credits (DevFest Sri Lanka event credit)
+
+We claimed the DevFest Gemini credit and linked it to the Google Cloud project behind our Gemini API key, so the live demo runs on it.
+
+| Date | Proof |
+| --- | --- |
+| 1 Dec | <img src="docs/proof/credits-dec01-claimed.png" width="420" alt="Credit claimed 1 Dec"> <img src="docs/proof/credits-dec01-billing-button.png" width="420" alt="Credit claimed 1 Dec, billing account"> |
+| 1 Dec (teammate) | <img src="docs/proof/credits-dec01-teammate.png" width="420" alt="Teammate claimed the credit 1 Dec"> |
+| 7 Dec | <img src="docs/proof/credits-dec07-create-project.png" width="420" alt="Credit claim 7 Dec, creating the project"> |
+
+### Built in Google Antigravity
+
+<img src="docs/proof/antigravity-ide.png" width="860" alt="AI kade open in Google Antigravity">
+
+<img src="docs/proof/antigravity-emulators.png" width="420" alt="Running the Firebase emulators from Antigravity"> <img src="docs/proof/antigravity-teammate.jpg" width="420" alt="A teammate working on AI kade in Antigravity">
+
+### Google AI Studio
+
+Testing the shop assistant's system instructions with Sinhala and Tamil messages, and the AI Studio app build:
+
+<img src="docs/proof/ai-studio-prompt-test.jpg" width="420" alt="Testing prompts in AI Studio"> <img src="docs/proof/ai-studio-system-instructions.jpg" width="420" alt="System instructions in AI Studio">
+
+<img src="docs/proof/ai-studio-build-app.jpg" width="420" alt="AI kade in AI Studio Build"> <img src="docs/proof/ai-studio-build-code.jpg" width="420" alt="AI Studio Build code view">
+
+### Firebase
+
+<img src="docs/proof/firebase-overview.png" width="420" alt="Firebase project overview: Hosting, Functions, Firestore"> <img src="docs/proof/emulator-suite.png" width="420" alt="Firebase Emulator Suite">
+
+<img src="docs/proof/firestore-shops.png" width="420" alt="Firestore shops"> <img src="docs/proof/firestore-shop-data.png" width="420" alt="Firestore shop data">
+
+### The app working (live site)
+
+<img src="docs/proof/app-live-owner-and-shop.png" width="860" alt="Shop page and owner chat on ai-kade.web.app">
 
 ## What's inside
 
 ```
-ai-kade/
-  public/                 ← website (Firebase Hosting)
-    index.html            landing page
-    login.html            Google sign-in + first-time shop setup
-    owner.html            owner app: Chat · Stock · Naya pota
-    shop.html             public shop page + "Ask the kade"
-    css/style.css
-    js/config.js          Firebase web config (not secret)
-    js/firebase.js        Firebase setup + helpers
-    js/media.js           voice → WAV, photo → JPEG (Gemini can't read WebM)
-    js/login.js  owner.js  chat.js  stock.js  naya.js  shop.js
-  functions/              ← backend (Cloud Functions)
-    index.js              /api/agent (owner) and /api/ask (customers)
-    quick.js              instant understanding of clear typed messages (no AI)
-    words.js              Sinhala / Singlish / Tamil kade words (one place to add more)
-    prompts.js            Gemini instructions + answer formats
-    .env                  GEMINI_MODEL (no secrets)
-    .secret.local         GEMINI_API_KEY for local testing (never committed)
-  tests/                  ← run with: npm test   (no internet needed)
-    quick.test.js         44 phrase tests: Sinhala, Singlish, Tamil, naya, sold, questions
-    backend.test.js       31 backend tests: security, AI path, errors, retries, limits
-  tools/
-    test-gemini.js        checks how fast Gemini answers from your laptop
-  firestore.rules         security rules
-  firebase.json           hosting, functions, emulators
+public/                  website (Firebase Hosting)
+  index.html             landing page
+  login.html             Google sign-in + first-time shop setup
+  owner.html             owner app: Chat · Stock · Naya pota
+  shop.html              public shop page + "Ask the kade"
+  css/style.css
+  js/config.js           Firebase web config (public by design, not a secret)
+  js/firebase.js         Firebase setup + helpers
+  js/media.js            voice → WAV, photo → JPEG
+  js/chat.js stock.js naya.js login.js owner.js shop.js
+functions/               backend (Cloud Functions)
+  index.js               /agent (owner) and /ask (customers), Gemini calls, safety checks
+  prompts.js             Gemini instructions + JSON answer formats
+  quick.js               instant understanding of clear typed messages (no AI)
+  words.js               Sinhala / Singlish / Tamil kade words
+  .env                   model names (no secrets)
+tests/                   90 automatic tests (npm test)
+tools/test-gemini.js     speed check against the real Gemini (npm run speedtest)
+docs/proof/              screenshots for the bonus points
+docs/ai-kade-intro-30s.mp4  30-second animated intro
+firestore.rules          security rules
+firebase.json            hosting, functions, emulators
 ```
 
-## How it works
-
-1. The owner types, records a voice note or sends a bill photo in **owner.html → Chat**.
-2. The browser converts audio to WAV and photos to JPEG, then calls **`/api/agent`** with the owner's login token.
-3. The backend checks the token and loads the shop's items and naya customers.
-   - **Clear typed messages** ("pan iwarai", "bithtara 30k awa", "sunil aiyata 500k naya", "முட்டை 24 வந்துச்சு") are understood **instantly** by `quick.js`, without using the AI. The chat marks these with ⚡.
-   - **Voice notes, bill photos and unclear text** go to **Gemini**, which returns `{ heard, reply, actions[] }` in a fixed JSON format.
-4. The backend removes anything unsafe or impossible, and fixes common slips (an item that already exists is never re-added; "SUNIL AIYA" and "Sunil aiya" are the same customer).
-5. The owner sees what was heard and the suggested changes, and taps **✅ Save**. Only then does the app write to **Firestore**, and the rules allow only the shop's owner to write.
-6. **shop.html** updates live. Customer questions go to **`/api/ask`**; simple ones are answered instantly from the live stock, in the customer's language. Out-of-stock and not-sold items are logged as missed sales and shown in the owner's Stock tab.
-
-## Security
-
-- Each shop's id is the owner's user id. Only that user can change the shop, its items and its naya pota.
-- The naya pota (credit book) can only be read by the owner.
-- The Gemini API key is stored in **Firebase Secrets** (live) and `functions/.secret.local` (laptop), never in the website code or on GitHub.
-- The AI never saves anything itself: the owner confirms every change.
-- Names and notes are escaped before they're shown, so nobody can inject code.
-- "Ask the kade" is limited to 10 AI questions per minute per shop, to protect the Gemini quota.
-
 ## Run it on your laptop
+
+You need Node.js 22, the Firebase CLI (`npm install -g firebase-tools`) and a Gemini API key from Google AI Studio.
 
 ```
 cd functions
 npm install
 cd ..
 ```
-Create `functions/.secret.local` with your key from Google AI Studio:
+Create `functions/.secret.local` (it is git-ignored):
 ```
 GEMINI_API_KEY=paste-your-key-here
 ```
-Start (keeps your test data between runs):
+Start the Firebase emulators:
 ```
 npm start
 ```
 Open **http://127.0.0.1:5000** (the app) and **http://127.0.0.1:4000** (database and logs).
-Stop with **Ctrl+C once**, and wait for "Export complete".
-
-> Live Server (port 5500) can't reach `/api/...`. Use the emulators (port 5000) or the live site.
-> Run the emulators in one terminal only. "Port taken" means they're already running in another terminal.
 
 ## Deploy
 
 ```
-firebase functions:secrets:set GEMINI_API_KEY     (only when the key changes)
-firebase deploy                                    (or: --only functions / --only hosting)
+firebase functions:secrets:set GEMINI_API_KEY
+firebase deploy
 ```
-Live at **https://ai-kade.web.app**. The microphone works on phones there (https).
-Laptop and live site run separate copies: a change reaches the live site only after `firebase deploy`.
 
 ## Tests
 
 ```
 npm test
 ```
-Runs 75 tests with a fake Firebase and a fake Gemini, so they need no internet, packages or key. They check every phrase type, security, the AI path, error handling and limits. A full browser test of the whole app (login, Stock, Naya pota, chat, voice, photo, shop page, a second owner) also passed with 52/52 checks during development.
-
-What the tests can't check is the real Gemini's understanding of real Sinhala and Tamil voice notes. Check that by hand with the list below.
-
-## Checking real voice notes (by hand, once)
-
-On the live site, send each and note whether "I heard" is right:
-
-| Say | Expected |
-| --- | --- |
-| අද පාන් ඉවරයි | Bread out of stock |
-| බිත්තර 30ක් ආවා | Eggs +30 |
-| පොල් ගෙඩි 10ක් ආවා | New item Coconut, 10 |
-| සුනිල් අයියාට 500ක් නය | Naya: Sunil aiya Rs. 500 |
-| முட்டை 24 வந்துச்சு (Tamil) | Eggs +24 |
-| சீனி முடிஞ்சுது (Tamil) | Sugar out of stock |
-
-If one is wrong, add the word to `functions/words.js` (both the instant understanding and the AI use it), run `npm test`, then deploy.
-
-## Common problems
-
-| What you see | Meaning | Fix |
-| --- | --- | --- |
-| "AI model not available…" | Wrong model name | Set `GEMINI_MODEL=gemini-3-flash-preview` in `functions/.env`, restart / deploy |
-| "AI limit reached…" | Free tier used up (5 per minute, 20 per day, counted per project) | Wait a minute, or until about 1:30 PM Sri Lanka time the next day. New keys in the same project share the limit. |
-| "The AI took too long…" | Free-tier request stuck in Google's queue (it already retried once) | Type it instead (instant), try again later, or use a paid-tier key / hackathon credits |
-| "The Gemini API key is missing or not valid" | Key problem | Check `functions/.secret.local` (laptop) or run `firebase functions:secrets:set GEMINI_API_KEY` (live) |
-| Server error 502 / 504 | The backend didn't start or took over 60 seconds | Make sure the deploy finished / the emulators were restarted, then check the logs |
-| "Port … taken" | Emulators already running | Use the other terminal, or stop it first |
-| "Missing or insufficient permissions" | Rules not deployed | `firebase deploy --only firestore:rules` |
-
-Logs: **http://127.0.0.1:4000 → Logs** (laptop), or `firebase functions:log --only agent` (live).
-Speed check from your laptop: `npm run speedtest` (uses 3 Gemini requests).
+Runs 90 tests with a fake Firebase and a fake Gemini, so they need no internet or key: Sinhala, Singlish and Tamil phrases, naya entries, security, the AI path, retries, backup models and limits. A full browser test of the app (login, Stock, Naya pota, chat, voice, photo, shop page) also passed during development.
 
 ## AI tools used to build it
 
-- Google Antigravity
-- Google AI Studio and the Gemini API (Gemini 3 Flash)
-- Claude (coding assistant)
-- (add any others the team used)
+- **Google Gemini API**: the AI inside the app
+- **Google AI Studio**: writing and testing the prompts, API keys
+- **Google Antigravity**: the IDE used to build the project, including its built-in Gemini agent
+- **Google AI Studio Build**: an early version of the app was prototyped in AI Studio's app builder
+- **Google Gemini**: coding assistant for parts of the code, tests and documentation
+
+
+## License
+
+MIT. See [LICENSE](LICENSE).

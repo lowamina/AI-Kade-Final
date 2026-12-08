@@ -172,7 +172,13 @@ function cleanActions(actions, items, customers = []) {
     i.itemId === slug(a.name) ||
     i.name.toLowerCase() === String(a.name).trim().toLowerCase() ||
     (a.nameSi && i.nameSi && i.nameSi === String(a.nameSi).trim()));
-  const sameCustomer = name => customers.find(c => slug(c) === slug(name)) || String(name).trim();
+  // "Ravi ki" / "Raviku" / "Sunil aiyata" → the "to" ending is not part of the name
+  const cleanName = name => String(name).trim()
+    .replace(/\s+(ki|ku|kku|ukku|ta|te|ට|க்கு)$/iu, "").trim();
+  const sameCustomer = name => {
+    const n = cleanName(name);
+    return customers.find(c => slug(c) === slug(n)) || n;
+  };
 
   const out = [];
   for (const a of Array.isArray(actions) ? actions : []) {
@@ -199,7 +205,7 @@ function cleanActions(actions, items, customers = []) {
         if (existing) {
           out.push(positive(a.qty)
             ? { type: "add_qty", itemId: existing.itemId, qty: a.qty }
-            : { type: "set_stock", itemId: existing.itemId, inStock: true });
+            : { type: "set_stock", itemId: existing.itemId, inStock: a.inStock !== false });
         } else {
           out.push({
             type: "add_item",

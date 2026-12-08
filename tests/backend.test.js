@@ -131,6 +131,13 @@ const check = (name, ok, extra = "") => { ok ? pass++ : fail++; console.log(`  $
   r = await call(agent, { kind: "audio", mimeType: "audio/wav", data: "UklGRg==" }, "good-token");
   check("AI forgets the change for a new item → asks once more → Save button", geminiCalls.length === 2 && r.body.actions[0]?.type === "add_item", `${geminiCalls.length} ${JSON.stringify(r.body)}`);
 
+  geminiReply = () => geminiOk({ heard: "Ravi ki 500 rupiyai kadan", reply: "ok", needsClarification: false, actions: [{ type: "add_credit", customer: "Ravi ki", amount: 500 }] });
+  r = await call(agent, { kind: "audio", mimeType: "audio/wav", data: "UklGRg==" }, "good-token");
+  check("Tamil 'Ravi ki' (= to Ravi) → customer 'Ravi'", r.body.actions[0]?.customer === "Ravi", JSON.stringify(r.body.actions));
+  geminiReply = () => geminiOk({ heard: "seeni mudinjuthu", reply: "ok", needsClarification: false, actions: [{ type: "add_item", name: "Sugar", inStock: false }] });
+  r = await call(agent, { kind: "audio", mimeType: "audio/wav", data: "UklGRg==" }, "good-token");
+  check("'sugar finished' sent as add_item for an existing item → out of stock, not in stock", r.body.actions[0]?.type === "set_stock" && r.body.actions[0]?.inStock === false, JSON.stringify(r.body.actions));
+
   console.log("When Gemini has problems");
   geminiCalls = []; geminiReply = (b, n) => n === 1 ? timeout() : geminiOk({ heard: "", reply: "ok", needsClarification: false, actions: [] });
   r = await call(agent, { kind: "audio", mimeType: "audio/wav", data: "UklGRg==" }, "good-token");
@@ -148,7 +155,15 @@ const check = (name, ok, extra = "") => { ok ? pass++ : fail++; console.log(`  $
   check("Google 'high demand' once → retries and works", r.code === 200 && geminiCalls.length === 2, `${r.code} calls=${geminiCalls.length}`);
   geminiCalls = []; geminiReply = () => geminiErr(503, "This model is currently experiencing high demand.");
   r = await call(agent, { kind: "audio", mimeType: "audio/wav", data: "UklGRg==" }, "good-token");
-  check("Google 'high demand' 3 times → clear 'overloaded' message", r.code === 500 && /overloaded/.test(r.body.error) && geminiCalls.length === 3, `${r.body.error} calls=${geminiCalls.length}`);
+  check("Google 'high demand' on every model → clear 'overloaded' message", r.code === 500 && /overloaded/.test(r.body.error) && geminiCalls.length === 6, `${r.body.error} calls=${geminiCalls.length}`);
+  geminiCalls = []; geminiReply = (b, n) => n <= 2 ? geminiErr(503, "This model is currently experiencing high demand.")
+    : geminiOk({ heard: "", reply: "ok", needsClarification: false, actions: [] });
+  r = await call(agent, { kind: "audio", mimeType: "audio/wav", data: "UklGRg==" }, "good-token");
+  check("main model overloaded → backup model answers", r.code === 200 && geminiCalls.length === 3 && geminiCalls[2].url.includes("gemini-3.6-flash"), `${r.code} ${geminiCalls.map(c => c.url.split("/models/")[1]).join(" ")}`);
+  geminiCalls = []; geminiReply = (b, n) => n === 1 ? geminiErr(400, "Thinking level LOW is not supported for this model.")
+    : geminiOk({ heard: "", reply: "ok", needsClarification: false, actions: [] });
+  r = await call(agent, { kind: "audio", mimeType: "audio/wav", data: "UklGRg==" }, "good-token");
+  check("thinking level not supported → tries without it", r.code === 200 && geminiCalls.length >= 2, `${r.code} calls=${geminiCalls.length}`);
   global.setTimeout = realSetTimeout;
   geminiReply = () => geminiErr(429, "Resource exhausted");
   r = await call(agent, { kind: "audio", mimeType: "audio/wav", data: "UklGRg==" }, "good-token");

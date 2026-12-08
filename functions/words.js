@@ -36,7 +36,7 @@ const ACTION_WORDS = {
   credit: ["naya", "naye", "nayai", "nayak", "nayata", "නය", "නයයි", "නයට", "kadan", "kadana", "கடன்", "credit", "on credit"],
   sold:   ["wikununa", "vikununa", "wikunuwa", "vikunuwa", "විකුණුවා", "විකිණුණා", "vithuchu", "vitthuchu", "விற்றது",
            "விற்றுச்சு", "sold"],
-  paid:   ["gewwa", "gevva", "geuwa", "ewwa", "ගෙව්වා", "kuduthaan", "kuduththar", "kuduthar", "koduthar", "குடுத்தார்",
+  paid:   ["gewwa", "gevva", "geuwa", "ewwa", "ගෙව්වා", "kuduthaan", "kuduththar", "kuduthar", "koduthar", "koduththar", "koduththaar", "kuduththaar", "koduthaar", "குடுத்தார்",
            "கொடுத்தார்", "paid", "paid back", "settled"],
   price:  ["mila", "මිල", "ganan", "ගණන", "price", "vilai", "விலை", "karanna", "කරන්න", "kalaa", "set"]
 };
