@@ -11,7 +11,7 @@ Built for **DevFest Sri Lanka 2026 · AI Kasthiram** by the **Prompt Kasthirams*
 | --- | --- |
 | **Live app** | https://ai-kade.web.app |
 | **Demo video** | https://youtu.be/hlD5TGHCKQY |
-| **Source code** | https://github.com/lowamina/AI-Kade-Finala |
+| **Source code** | https://github.com/lowamina/AI-Kade-Final.git |
 | **Track** | Future of Work,Language & Local Knowledge |
 | **Team** | Prompt Kasthirams:  Lowamina Pigera , Raveen Fernando ,  Navanjana Kiriarachchi ,  Sanula Dilneth  |
 
