@@ -271,7 +271,8 @@ exports.agent = onRequest(
 
       const items = await loadItems(uid);
       const nayaSnap = await db.collection(`shops/${uid}/naya`).get();
-      const customers = nayaSnap.docs.map(d => d.data().name).filter(Boolean);
+      // Every name a customer is known by (main name + other spellings), so Gemini reuses them
+      const customers = [...new Set(nayaSnap.docs.flatMap(d => [d.data().name, ...(d.data().aliases || [])]))].filter(Boolean);
 
       // 1. Clear typed messages: understood instantly, no AI needed
       if (kind === "text") {

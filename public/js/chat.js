@@ -8,7 +8,7 @@ import {
 } from "./firebase.js";
 import { audioToWav, imageToJpeg } from "./media.js";
 import { getItems } from "./stock.js";
-import { getCustomers, balanceOf, nayaEntryWrite } from "./naya.js";
+import { getCustomers, balanceOf, nayaEntryWrite, resolveCustomer, newCustomer, existingCustomer } from "./naya.js";
 
 export function initChat(uid) {
   const chat = document.getElementById("chat");
@@ -131,17 +131,42 @@ export function initChat(uid) {
       case "set_qty": return `${label}: stock set to ${a.qty}`;
       case "set_price": return `${label}: price ${rs(a.price)}`;
       case "add_item": return `New item: ${esc(a.name)}${a.nameSi ? " (" + esc(a.nameSi) + ")" : ""}${a.qty ? " · " + a.qty : ""}${a.price ? " · " + rs(a.price) : ""}`;
-      case "add_credit": return `Naya: ${esc(a.customer)} took ${rs(a.amount)}${a.note ? " (" + esc(a.note) + ")" : ""}`;
-      case "add_payment": return `Naya: ${esc(a.customer)} paid ${rs(a.amount)}`;
+      case "add_credit": return `Naya: ${esc(whoLabel(a))} took ${rs(a.amount)}${a.note ? " (" + esc(a.note) + ")" : ""}`;
+      case "add_payment": return `Naya: ${esc(whoLabel(a))} paid ${rs(a.amount)}`;
       default: return "";
     }
   }
 
+  // Naya: which customer is this? Sure → use them. Maybe → the owner picks. Nobody → new.
+  function whoLabel(a) {
+    if (a._match) return a._match.name;
+    if (a._choice && a._choice !== "new") return getCustomers().find(c => c.id === a._choice)?.name || a.customer;
+    if (a._similar) return a.customer;
+    return a.type === "add_credit" ? `${newCustomer(a.customer).name} (new customer)` : a.customer;
+  }
+
+  function askWho(a, i) {
+    if (!a._similar) return "";
+    const options = a._similar.map(c =>
+      `<button type="button" class="btn btn-sm btn-outline-primary pick" data-i="${i}" data-id="${esc(c.id)}">${esc(c.name)} · owes ${rs(balanceOf(c))}</button>`);
+    if (a.type === "add_credit") options.push(`<button type="button" class="btn btn-sm btn-outline-secondary pick" data-i="${i}" data-id="new">Someone new</button>`);
+    return `<div class="who mt-1 mb-2"><small class="d-block mb-1">Who is “${esc(a.customer)}”? Is it the same person as:</small>
+      <div class="d-flex flex-wrap gap-1">${options.join("")}</div></div>`;
+  }
+
   function showResult({ heard, reply, actions, needsClarification, source }) {
+    for (const a of actions) {
+      if (a.type === "add_credit" || a.type === "add_payment") {
+        const found = resolveCustomer(a.customer);
+        a._match = found.match || null;
+        a._similar = found.similar || null;
+      }
+    }
+    const mustPick = () => actions.some(a => a._similar && !a._choice);
     const list = actions.length
-      ? `<ul class="small mb-2 ps-3 mt-2">${actions.map(a => `<li>${describe(a)}</li>`).join("")}</ul>
+      ? `<ul class="small mb-2 ps-3 mt-2">${actions.map((a, i) => `<li>${describe(a)}${askWho(a, i)}</li>`).join("")}</ul>
          <div class="actions d-flex gap-2">
-           <button class="btn btn-sm btn-success yes">✅ Save</button>
+           <button class="btn btn-sm btn-success yes" ${mustPick() ? "disabled" : ""}>✅ Save</button>
            <button class="btn btn-sm btn-outline-danger no">❌ Cancel</button>
          </div>`
       : "";
@@ -151,6 +176,16 @@ export function initChat(uid) {
 
     if (!actions.length) return;
     const box = bubble.querySelector(".actions");
+
+    bubble.addEventListener("click", e => {
+      const pick = e.target.closest(".pick");
+      if (!pick || !bubble.contains(box.querySelector(".yes"))) return;
+      const a = actions[Number(pick.dataset.i)];
+      a._choice = pick.dataset.id;
+      pick.parentElement.querySelectorAll(".pick").forEach(b => b.classList.toggle("active", b === pick));
+      const yes = box.querySelector(".yes");
+      if (yes) yes.disabled = mustPick();
+    });
 
     bubble.querySelector(".no").onclick = () => { box.innerHTML = "❌ Cancelled. Nothing changed."; };
     bubble.querySelector(".yes").onclick = async () => {
@@ -217,19 +252,20 @@ export function initChat(uid) {
           break;
         }
         case "add_credit": {
-          // Reuse the customer's existing name so "SUNIL AIYA" and "Sunil aiya" stay one person
-          const known = getCustomers().find(c => c.id === slug(a.customer));
-          nayaEntryWrite(batch, uid, known ? known.name : a.customer.trim(), "credit", Math.round(a.amount), a.note || "");
+          // One customer = one id. Same person → their id; "Someone new" → a new id.
+          const c = a._match || getCustomers().find(x => x.id === a._choice);
+          const target = c ? existingCustomer(c, a.customer) : newCustomer(a.customer);
+          nayaEntryWrite(batch, uid, target, "credit", Math.round(a.amount), a.note || "");
           break;
         }
         case "add_payment": {
-          const customer = getCustomers().find(c => c.id === slug(a.customer));
+          const customer = a._match || getCustomers().find(x => x.id === a._choice);
           const owes = customer ? balanceOf(customer) : 0;
-          if (Math.round(a.amount) > owes) {
-            skipped.push(`${a.customer} only owes ${rs(owes)}`);
+          if (!customer || Math.round(a.amount) > owes) {
+            skipped.push(customer ? `${customer.name} only owes ${rs(owes)}` : `${a.customer} has no credit to pay back`);
             break;
           }
-          nayaEntryWrite(batch, uid, customer.name, "paid", Math.round(a.amount), a.note || "");
+          nayaEntryWrite(batch, uid, existingCustomer(customer, a.customer), "paid", Math.round(a.amount), a.note || "");
           break;
         }
       }

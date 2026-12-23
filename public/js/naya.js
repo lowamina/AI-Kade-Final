@@ -1,11 +1,14 @@
 // =====================================================
 // AI kade - Naya pota (credit book), saved in Firestore
-// Firestore: shops/{uid}/naya/{customerId} = { name, entries: [{type, amount, note, date}] }
+// Firestore: shops/{uid}/naya/{customerId} = { name, aliases: [], entries: [{type, amount, note, date}] }
+// Each customer has a fixed id. Other spellings of their name ("කමල්", "Kamal aiya")
+// are kept in aliases, so they always find the same person (see names.js).
 // Only the owner can read or write this (see firestore.rules).
 // =====================================================
 import {
-  db, collection, doc, setDoc, deleteDoc, onSnapshot, arrayUnion, serverTimestamp, esc, rs, slug
+  db, collection, doc, setDoc, deleteDoc, onSnapshot, arrayUnion, serverTimestamp, writeBatch, esc, rs, slug
 } from "./firebase.js";
+import { findCustomer, nameParts, nameKey } from "./names.js";
 
 let customers = [];
 export const getCustomers = () => customers;
@@ -13,15 +16,55 @@ export const getCustomers = () => customers;
 export const balanceOf = c =>
   (c.entries || []).reduce((sum, e) => sum + (e.type === "credit" ? e.amount : -e.amount), 0);
 
-// Used by the form here and by chat.js (voice entries)
-export function nayaEntryWrite(batchOrNull, uid, name, type, amount, note = "") {
-  const ref = doc(db, "shops", uid, "naya", slug(name));
+// Which customer is this name? { match } = sure, { similar } = ask the owner, {} = new
+export const resolveCustomer = name => findCustomer(name, customers);
+
+// A fresh id for a new customer (never reuses another person's id)
+export function newCustomer(name) {
+  const display = nameParts(name).display.slice(0, 60);
+  const base = slug(display) || "customer";
+  let id = base, n = 2;
+  while (customers.some(c => c.id === id)) id = `${base}-${n++}`;
+  return { id, name: display, isNew: true };
+}
+
+// A target for an existing customer; remembers the new spelling as an alias
+export function existingCustomer(c, spokenName) {
+  const spoken = nameParts(spokenName).display;
+  const known = [c.name, ...(c.aliases || [])].map(n => nameKey(nameParts(n).core) + "|" + nameParts(n).titles.join());
+  const p = nameParts(spoken);
+  const alias = spoken && !known.includes(nameKey(p.core) + "|" + p.titles.join()) ? spoken : null;
+  return { id: c.id, name: c.name, alias };
+}
+
+// Used by the form here and by chat.js (voice entries).
+// target = { id, name, alias? } from newCustomer / existingCustomer
+export function nayaEntryWrite(batchOrNull, uid, target, type, amount, note = "") {
+  const ref = doc(db, "shops", uid, "naya", target.id);
   const data = {
-    name,
+    name: target.name,
     entries: arrayUnion({ type, amount, note, date: new Date().toISOString() }),
     updatedAt: serverTimestamp()
   };
+  if (target.alias) data.aliases = arrayUnion(target.alias);
   return batchOrNull ? batchOrNull.set(ref, data, { merge: true }) : setDoc(ref, data, { merge: true });
+}
+
+// Join two customers into one (for duplicates made before the fix)
+export async function mergeCustomers(uid, fromId, intoId) {
+  const from = customers.find(c => c.id === fromId);
+  const into = customers.find(c => c.id === intoId);
+  if (!from || !into || from.id === into.id) throw new Error("Pick two different customers.");
+  const batch = writeBatch(db);
+  const data = {
+    name: into.name,
+    aliases: arrayUnion(...[from.name, ...(from.aliases || [])].filter(Boolean)),
+    updatedAt: serverTimestamp()
+  };
+  if ((from.entries || []).length) data.entries = arrayUnion(...from.entries);
+  batch.set(doc(db, "shops", uid, "naya", into.id), data, { merge: true });
+  batch.delete(doc(db, "shops", uid, "naya", from.id));
+  await batch.commit();
 }
 
 export function initNaya(uid) {
@@ -54,7 +97,7 @@ export function initNaya(uid) {
 
     const shown = customers
       .map(c => ({ ...c, balance: balanceOf(c) }))
-      .filter(c => (c.name || "").toLowerCase().includes(q))
+      .filter(c => [c.name, ...(c.aliases || [])].some(n => (n || "").toLowerCase().includes(q)))
       .filter(c => !hidePaid.checked || c.balance > 0)
       .sort((a, b) => b.balance - a.balance);
 
@@ -85,7 +128,17 @@ export function initNaya(uid) {
             <div class="d-flex gap-2">
               <button class="btn btn-sm btn-outline-secondary fill" data-name="${esc(c.name)}">Add entry for ${esc(c.name)}</button>
               ${c.balance === 0 ? `<button class="btn btn-sm btn-outline-danger remove" data-id="${esc(c.id)}">Remove customer</button>` : ""}
+            </div>
+            ${customers.length > 1 ? `
+            <div class="d-flex gap-2 mt-2 align-items-center">
+              <small class="text-muted text-nowrap">Same person as</small>
+              <select class="form-select form-select-sm merge-into" aria-label="Merge ${esc(c.name)} into">
+                <option value="">choose…</option>
+                ${customers.filter(o => o.id !== c.id).map(o => `<option value="${esc(o.id)}">${esc(o.name)} (${rs(balanceOf(o))})</option>`).join("")}
+              </select>
+              <button class="btn btn-sm btn-outline-primary merge" data-id="${esc(c.id)}">Merge</button>
             </div>` : ""}
+            ${(c.aliases || []).length ? `<small class="text-muted d-block mt-1">Also called: ${c.aliases.map(esc).join(", ")}</small>` : ""}` : ""}
         </div>`;
     }).join("");
 
@@ -102,7 +155,17 @@ export function initNaya(uid) {
     if (!name) return showError("Enter the customer's name.");
     if (!amount || amount <= 0) return showError("Enter an amount more than 0.");
 
-    const existing = customers.find(c => c.id === slug(name));
+    // Find the customer: same person → use them; maybe the same → ask; nobody → new
+    const found = findCustomer(name, customers);
+    let existing = found.match || null;
+    if (!existing && found.similar) {
+      for (const c of found.similar) {
+        if (confirm(`Is "${name}" the same person as "${c.name}" (owes ${rs(balanceOf(c))})?\n\nOK = same person · Cancel = someone else`)) {
+          existing = c;
+          break;
+        }
+      }
+    }
     if (type === "paid") {
       if (!existing) return showError(`${name} has no credit to pay back.`);
       const bal = balanceOf(existing);
@@ -110,11 +173,12 @@ export function initNaya(uid) {
     }
 
     try {
-      await nayaEntryWrite(null, uid, existing ? existing.name : name, type, amount, note);
+      const target = existing ? existingCustomer(existing, name) : newCustomer(name);
+      await nayaEntryWrite(null, uid, target, type, amount, note);
       showError("");
       amountIn.value = "";
       noteIn.value = "";
-      openId = slug(name);
+      openId = target.id;
     } catch (err) {
       showError("Could not save: " + err.message);
     }
@@ -131,6 +195,21 @@ export function initNaya(uid) {
       nameIn.value = fill.dataset.name;
       amountIn.focus();
       return form.scrollIntoView({ behavior: "smooth" });
+    }
+    const merge = e.target.closest(".merge");
+    if (merge) {
+      const into = merge.parentElement.querySelector(".merge-into").value;
+      if (!into) return showError("Choose the customer to merge into.");
+      const intoName = customers.find(c => c.id === into)?.name;
+      if (!confirm(`Merge into "${intoName}"? Their history and balances will be added together.`)) return;
+      try {
+        await mergeCustomers(uid, merge.dataset.id, into);
+        openId = into;
+        showError("");
+      } catch (err) {
+        showError("Could not merge: " + err.message);
+      }
+      return;
     }
     const remove = e.target.closest(".remove");
     if (remove) {
