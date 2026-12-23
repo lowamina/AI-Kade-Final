@@ -10,6 +10,8 @@ import { audioToWav, imageToJpeg } from "./media.js";
 import { getItems } from "./stock.js";
 import { getCustomers, balanceOf, nayaEntryWrite, resolveCustomer, newCustomer, existingCustomer } from "./naya.js";
 
+const MIC_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+
 export function initChat(uid) {
   const chat = document.getElementById("chat");
   const micBtn = document.getElementById("micBtn");
@@ -30,7 +32,7 @@ export function initChat(uid) {
 
   addBubble("ආයුබෝවන්! 👋 Tell me what came in, what ran out, or who took naya. You can also send a photo of a bill.", "agent");
 
-  // show Send instead of 🎤 while typing
+  // show Send instead of the mic while typing
   textInput.addEventListener("input", () => {
     const hasText = textInput.value.trim().length > 0;
     sendBtn.classList.toggle("d-none", !hasText);
@@ -87,7 +89,8 @@ export function initChat(uid) {
       recorder.ondataavailable = e => chunks.push(e.data);
       recorder.onstop = async () => {
         stream.getTracks().forEach(t => t.stop());
-        micBtn.textContent = "🎤";
+        micBtn.innerHTML = MIC_ICON;
+        micBtn.setAttribute("aria-label", "Record a voice note");
         micBtn.classList.remove("recording");
         const blob = new Blob(chunks, { type: recorder.mimeType });
         addBubble(`<audio controls src="${URL.createObjectURL(blob)}"></audio>`, "me");
@@ -100,7 +103,8 @@ export function initChat(uid) {
         }
       };
       recorder.start();
-      micBtn.textContent = "🔴 Stop";
+      micBtn.textContent = "Stop";
+      micBtn.setAttribute("aria-label", "Stop recording");
       micBtn.classList.add("recording");
     } catch (err) {
       addBubble("⚠️ Microphone blocked. Allow the microphone in your browser settings and try again.", "agent");

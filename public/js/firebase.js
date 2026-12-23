@@ -13,7 +13,7 @@ import {
 import { firebaseConfig, USE_EMULATORS } from "./config.js";
 
 export {
-  doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, onSnapshot,
+  doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, collectionGroup, onSnapshot,
   query, where, orderBy, writeBatch, increment, arrayUnion, serverTimestamp, Timestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 export { GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged };

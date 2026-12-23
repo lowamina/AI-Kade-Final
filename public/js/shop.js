@@ -1,95 +1,322 @@
 // =====================================================
-// AI kade - public shop page (customers)
-// shop.html?shop=<shopId>  → live items + "Ask the kade"
-// shop.html               → list of shops
+// AI kade - customer pages
+// shop.html               → customer home: every shop, nearest first,
+//                            search an item across all shops
+// shop.html?shop=<shopId>  → one shop: profile, live items, "Ask the kade"
 // =====================================================
-import { db, doc, collection, getDocs, onSnapshot, callApi, esc, rs } from "./firebase.js";
+import {
+  db, doc, collection, collectionGroup, onSnapshot, callApi, esc, rs
+} from "./firebase.js";
+import { telLink, whatsappLink, directionsLink } from "./shopinfo.js";
+import { itemMatches, findShops, distanceKm, formatKm, walkTime, hasPoint } from "./finder.js";
 
-const shopId = new URLSearchParams(location.search).get("shop");
-const shopName = document.getElementById("shopName");
-const shopSub = document.getElementById("shopSub");
-const errorBox = document.getElementById("shopError");
-
+const params = new URLSearchParams(location.search);
+const shopId = params.get("shop");
+const $ = id => document.getElementById(id);
+const errorBox = $("shopError");
 const showError = t => { errorBox.textContent = t; errorBox.classList.toggle("d-none", !t); };
 
-if (!shopId) {
-  showShopList();
-} else {
-  showShop(shopId);
+// ---------- shared bits ----------
+const TINTS = ["#1e7d4f", "#2f8f5b", "#b8641d", "#3b6ea8", "#8a4fa3", "#a5452b", "#4a7d1e"];
+const tint = text => TINTS[[...String(text || "?")].reduce((n, c) => n + c.codePointAt(0), 0) % TINTS.length];
+const firstLetter = s => ([...String(s || "").trim()][0] || "?").toUpperCase();
+
+// Shop photo, or a coloured tile with the first letter
+function avatarHtml(s, cls = "shop-avatar") {
+  if (s.photo) return `<span class="${cls}" style="background-image:url('${esc(s.photo)}')" aria-hidden="true"></span>`;
+  return `<span class="${cls}" style="background:${tint(s.name)};color:#fff" aria-hidden="true">${esc(firstLetter(s.name))}</span>`;
 }
 
-// ---------- list of shops ----------
-async function showShopList() {
-  shopSub.textContent = "Shops that update their stock by voice";
-  document.getElementById("shopPicker").classList.remove("d-none");
-  try {
-    const snap = await getDocs(collection(db, "shops"));
-    document.getElementById("shopLinks").innerHTML = snap.docs.map(d => `
-      <a class="list-group-item list-group-item-action" href="shop.html?shop=${encodeURIComponent(d.id)}">
-        <span class="fw-semibold">${esc(d.data().name)}</span>
-        ${d.data().area ? `<small class="text-muted"> · ${esc(d.data().area)}</small>` : ""}
-      </a>`).join("") || `<p class="text-muted">No shops yet.</p>`;
-  } catch (err) {
-    showError("Could not load shops: " + err.message);
+function openBadge(s) {
+  if (!("open" in s)) return "";
+  return s.open === false
+    ? `<span class="badge-closed">Closed now</span>`
+    : `<span class="badge-open">Open</span>`;
+}
+
+const ICONS = {
+  call: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
+  chat: '<path d="M4 20l1.4-4.2A8 8 0 1 1 8.4 19z"/>',
+  directions: '<path d="M3 11l18-8-8 18-2-8-8-2z"/>'
+};
+const icon = name => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+
+// Ask for the customer's location once. Never saved anywhere.
+function getHere() {
+  return new Promise(resolve => {
+    if (!navigator.geolocation) return resolve(null);
+    navigator.geolocation.getCurrentPosition(
+      p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      () => resolve(null),
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
+  });
+}
+
+if (shopId) showShop(shopId);
+else showHome();
+
+// =====================================================
+// CUSTOMER HOME
+// =====================================================
+function showHome() {
+  $("homeView").classList.remove("d-none");
+  document.title = "AI kade – Find your local shops";
+
+  const input = $("homeSearch");
+  const clear = $("homeClear");
+  let shops = [];
+  let itemsByShop = {};
+  let here = null;
+  let type = "";
+  let itemsReady = false;
+
+  input.value = params.get("q") || "";
+
+  // live shops + live items of every shop
+  onSnapshot(collection(db, "shops"), snap => {
+    shops = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    renderChips();
+    render();
+  }, err => showError("Could not load shops: " + err.message));
+
+  onSnapshot(collectionGroup(db, "items"), snap => {
+    itemsByShop = {};
+    for (const d of snap.docs) {
+      const owner = d.ref.parent.parent?.id;
+      if (owner) (itemsByShop[owner] ||= []).push({ id: d.id, ...d.data() });
+    }
+    itemsReady = true;
+    render();
+  }, err => {
+    console.warn("Item search unavailable:", err.message);
+    itemsReady = true;
+    render();
+  });
+
+  // location
+  async function locate() {
+    $("locText").textContent = "Finding your location…";
+    $("locBtn").classList.add("d-none");
+    here = await getHere();
+    $("locText").textContent = here ? "Showing distance from your location" : "Turn on location to see how far each shop is";
+    $("locBtn").textContent = here ? "Refresh" : "Use my location";
+    $("locBtn").classList.remove("d-none");
+    render();
+  }
+  $("locBtn").addEventListener("click", locate);
+  locate();
+
+  // search
+  let timer;
+  input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(render, 150); });
+  $("homeSearchForm").addEventListener("submit", e => { e.preventDefault(); input.blur(); render(); });
+  clear.addEventListener("click", () => { input.value = ""; input.focus(); render(); });
+
+  function renderChips() {
+    const types = [...new Set(shops.map(s => s.type || "Other"))].sort((a, b) => (a === "Other") - (b === "Other") || a.localeCompare(b));
+    if (type && !types.includes(type)) type = "";
+    $("typeChips").innerHTML = types.length < 2 ? "" : ["", ...types].map(t => `
+      <button type="button" class="chip ${t === type ? "active" : ""}" data-type="${esc(t)}" aria-pressed="${t === type}">${esc(t || "All shops")}</button>`).join("");
+  }
+  $("typeChips").addEventListener("click", e => {
+    const btn = e.target.closest(".chip");
+    if (!btn) return;
+    type = btn.dataset.type;
+    renderChips();
+    render();
+  });
+
+  function render() {
+    const q = input.value.trim();
+    clear.classList.toggle("d-none", !q);
+    const url = new URL(location.href);
+    q ? url.searchParams.set("q", q) : url.searchParams.delete("q");
+    history.replaceState(null, "", url);
+
+    const { results, soldOutAt } = findShops(shops, itemsByShop, q, here, type);
+    const withItem = results.filter(r => r.matches.length);
+    const sorted = here ? "nearest first" : "A to Z";
+
+    if (!q) {
+      $("resultTitle").textContent = here ? "All shops near you" : "All shops";
+      $("resultSub").textContent = `${results.length} shop${results.length === 1 ? "" : "s"} · ${sorted}`;
+    } else if (withItem.length) {
+      // Same item everywhere ("Potatoes") → use its name, else what they typed
+      const it = withItem[0].matches[0];
+      const same = withItem.every(r => r.matches.every(m => (m.name || "").toLowerCase() === (it.name || "").toLowerCase()));
+      const label = !same ? `“${q}”` : it.nameSi && it.nameSi !== it.name ? `${it.name} (${it.nameSi})` : it.name;
+      $("resultTitle").textContent = `${withItem.length} shop${withItem.length === 1 ? " has" : "s have"} ${label}`;
+      $("resultSub").textContent = `In stock now · ${sorted}`;
+    } else {
+      $("resultTitle").textContent = results.length ? `Shops matching “${q}”` : `Nothing found for “${q}”`;
+      $("resultSub").textContent = !itemsReady ? "Checking stock…" : "";
+    }
+
+    $("shopCards").innerHTML = results.map(r => r.matches.length ? itemCard(r, q) : shopCard(r)).join("");
+
+    const empty = $("homeEmpty");
+    empty.classList.toggle("d-none", results.length > 0);
+    empty.textContent = !shops.length ? "No shops yet."
+      : q ? "No shop has this in stock right now. Try another word, like “potatoes” or “ala”." : "No shops of this type yet.";
+
+    const note = $("soldOutNote");
+    note.classList.toggle("d-none", !q || !soldOutAt.length);
+    note.textContent = soldOutAt.length
+      ? `${soldOutAt.map(s => s.name).join(", ")} ${soldOutAt.length === 1 ? "has" : "have"} it, but it's out of stock now.` : "";
   }
 }
 
-// ---------- one shop ----------
+const shopLink = (id, q) => `shop.html?shop=${encodeURIComponent(id)}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
+
+function distanceHtml(km) {
+  if (km == null) return "";
+  const walk = walkTime(km);
+  return `<span class="card-km"><b>${formatKm(km)}</b>${walk ? `<small>${walk}</small>` : ""}</span>`;
+}
+
+// Card for the plain list (no search)
+function shopCard({ shop: s, km }) {
+  const sub = [s.area, s.type].filter(Boolean).join(" · ");
+  return `
+  <a class="shop-card" href="${shopLink(s.id)}">
+    ${avatarHtml(s, "shop-avatar md")}
+    <span class="shop-card-body">
+      <span class="shop-card-name">${esc(s.name)}</span>
+      ${sub ? `<span class="shop-card-sub">${esc(sub)}</span>` : ""}
+      ${s.description ? `<span class="shop-card-desc">${esc(s.description)}</span>` : ""}
+      ${openBadge(s)}
+    </span>
+    ${distanceHtml(km)}
+  </a>`;
+}
+
+// Card when the customer searched an item: shows the item and its price
+function itemCard({ shop: s, km, matches }, q) {
+  const dir = directionsLink(s);
+  const shown = matches.slice(0, 3);
+  return `
+  <article class="shop-card is-result">
+    <div class="shop-card-top">
+      ${avatarHtml(s, "shop-avatar md")}
+      <span class="shop-card-body">
+        <a class="shop-card-name" href="${shopLink(s.id, q)}">${esc(s.name)}</a>
+        <span class="shop-card-sub">${esc(s.area || "")}${s.area && "open" in s ? " · " : ""}${openBadge(s)}</span>
+      </span>
+      ${distanceHtml(km)}
+    </div>
+    ${shown.map(i => `
+      <div class="found-item">
+        <span class="item-tile sm" style="background:${tint(i.name)}22;color:${tint(i.name)}">${esc(firstLetter(i.name))}</span>
+        <span class="flex-grow-1">
+          <b>${esc(i.name)}${i.nameSi && i.nameSi !== i.name ? ` · ${esc(i.nameSi)}` : ""}</b>
+          <small>${rs(i.price)}${i.unit ? " / " + esc(i.unit) : ""}${i.qty != null && i.qty !== "" ? ` · ${esc(i.qty)} left` : ""}</small>
+        </span>
+      </div>`).join("")}
+    ${matches.length > shown.length ? `<small class="text-secondary">+${matches.length - shown.length} more</small>` : ""}
+    <div class="card-actions">
+      <a class="btn btn-outline-success" href="${shopLink(s.id, q)}">Open shop</a>
+      ${dir ? `<a class="btn btn-outline-success" href="${esc(dir)}" target="_blank" rel="noopener">${icon("directions")} Directions</a>` : ""}
+    </div>
+  </article>`;
+}
+
+// =====================================================
+// ONE SHOP
+// =====================================================
 function showShop(id) {
-  document.getElementById("shopView").classList.remove("d-none");
-  const list = document.getElementById("itemList");
-  const search = document.getElementById("search");
-  const empty = document.getElementById("empty");
+  $("shopView").classList.remove("d-none");
+  const list = $("itemList");
+  const search = $("search");
+  const empty = $("empty");
   let items = [];
-  let lastUpdate = null;
+  let shop = {};
+  let here = null;
+
+  search.value = params.get("q") || "";
+
+  // Only show distance here if the customer already allowed location
+  navigator.permissions?.query({ name: "geolocation" }).then(p => {
+    if (p.state === "granted") getHere().then(h => { here = h; showProfile(shop); });
+  }).catch(() => {});
 
   onSnapshot(doc(db, "shops", id), snap => {
     if (!snap.exists()) return showError("This shop does not exist.");
-    const s = snap.data();
-    shopName.textContent = s.name;
-    document.title = `${s.name} – AI kade`;
-    updateSub(s.area);
+    shop = snap.data();
+    $("shopName").textContent = shop.name;
+    document.title = `${shop.name} – AI kade`;
+    showProfile(shop);
   });
 
-  function updateSub(area = "") {
-    const when = lastUpdate ? `updated ${timeAgo(lastUpdate)}` : "";
-    shopSub.textContent = [area, "powered by AI kade", when].filter(Boolean).join(" · ");
+  function showProfile(s) {
+    $("heroBanner").style.backgroundImage = s.banner ? `url("${s.banner}")` : "";
+    const photo = $("heroPhoto");
+    photo.style.cssText = s.photo ? `background-image:url("${s.photo}")` : `background:${tint(s.name)};color:#fff`;
+    photo.textContent = s.photo ? "" : firstLetter(s.name);
+
+    $("heroName").textContent = s.name || "";
+    const km = hasPoint(here) && hasPoint(s) ? formatKm(distanceKm(here, s)) : "";
+    $("heroMeta").textContent = [[s.area, km].filter(Boolean).join(" · "), s.hours].filter(Boolean).join("   ·   ");
+    $("heroDesc").textContent = s.description || "";
+    $("heroDesc").classList.toggle("d-none", !s.description);
+
+    const pill = $("heroOpen");
+    pill.classList.toggle("d-none", !("open" in s));
+    pill.className = `open-pill ${s.open === false ? "closed" : ""} ${"open" in s ? "" : "d-none"}`;
+    pill.textContent = s.open === false ? "Closed now" : "Open now";
+
+    const call = telLink(s.phone);
+    const wa = whatsappLink(s.whatsapp || s.phone);
+    const dir = directionsLink(s);
+    $("heroActions").innerHTML = [
+      call && `<a class="btn btn-success" href="${esc(call)}">${icon("call")} Call</a>`,
+      wa && `<a class="btn btn-wa" href="${esc(wa)}" target="_blank" rel="noopener">${icon("chat")} WhatsApp</a>`,
+      dir && `<a class="btn btn-outline-success" href="${esc(dir)}" target="_blank" rel="noopener">${icon("directions")} Directions</a>`
+    ].filter(Boolean).join("");
   }
 
   onSnapshot(collection(db, "shops", id, "items"), snap => {
     items = snap.docs.map(d => ({ id: d.id, ...d.data() }))
       .sort((a, b) => (b.inStock !== false) - (a.inStock !== false) || (a.name || "").localeCompare(b.name || ""));
     const times = items.map(i => i.updatedAt?.toDate?.()).filter(Boolean);
-    lastUpdate = times.length ? new Date(Math.max(...times)) : null;
+    const last = times.length ? new Date(Math.max(...times)) : null;
+    $("shopUpdated").textContent = last ? `Stock updated ${timeAgo(last)}` : "";
     render();
   }, err => showError("Could not load items: " + err.message));
 
   function render() {
-    const q = search.value.trim().toLowerCase();
-    const shown = items.filter(i => (i.name || "").toLowerCase().includes(q) || (i.nameSi || "").includes(q));
+    const q = search.value.trim();
+    const shown = items.filter(i => itemMatches(i, q));
+    $("itemCount").textContent = `${items.length} item${items.length === 1 ? "" : "s"}`;
     empty.classList.toggle("d-none", shown.length > 0);
     list.innerHTML = shown.map(i => {
       const inStock = i.inStock !== false;
+      const t = tint(i.name);
       return `
-        <div class="col-6 col-md-4">
-          <div class="card item-card h-100 ${inStock ? "" : "out"}">
-            <div class="card-body">
-              <h2 class="h6 mb-0">${esc(i.nameSi || i.name)}</h2>
-              <small class="text-muted">${esc(i.name)}${i.unit ? " · " + esc(i.unit) : ""}</small>
-              <p class="fw-bold my-2">${rs(i.price)}</p>
-              <span class="badge ${inStock ? "bg-success" : "bg-danger"}">${inStock ? "In stock" : "Out of stock"}</span>
-            </div>
-          </div>
+        <div class="item-card ${inStock ? "" : "out"}">
+          <span class="item-tile" style="background:${t}22;color:${t}">${esc(firstLetter(i.name))}</span>
+          <span class="item-name">${esc(i.nameSi || i.name)}</span>
+          <small class="item-sub">${esc(i.nameSi ? i.name : "")}${i.nameSi && i.unit ? " · " : ""}${esc(i.unit || "")}</small>
+          <span class="item-price">${rs(i.price)}</span>
+          <span class="${inStock ? "stock-in" : "stock-out"}">${inStock ? "In stock" : "Out of stock"}</span>
         </div>`;
     }).join("");
   }
   search.addEventListener("input", render);
 
+  // share this shop
+  $("shareShop").addEventListener("click", async () => {
+    const url = `${location.origin}/shop.html?shop=${encodeURIComponent(id)}`;
+    try {
+      if (navigator.share) await navigator.share({ title: shop.name || "AI kade", url });
+      else { await navigator.clipboard.writeText(url); $("shareShop").setAttribute("aria-label", "Link copied"); }
+    } catch { /* customer closed the share sheet */ }
+  });
+
   // ---------- Ask the kade ----------
-  const askForm = document.getElementById("askForm");
-  const askInput = document.getElementById("askInput");
-  const askBtn = document.getElementById("askBtn");
-  const answer = document.getElementById("askAnswer");
+  const askForm = $("askForm");
+  const askInput = $("askInput");
+  const askBtn = $("askBtn");
+  const answer = $("askAnswer");
 
   askForm.addEventListener("submit", async e => {
     e.preventDefault();

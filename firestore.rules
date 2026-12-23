@@ -2,7 +2,8 @@ rules_version = '2';
 
 // AI kade security rules
 // - Each shop's id is the owner's user id (shops/{ownerUid}).
-// - Anyone can READ a shop and its items (customers see stock).
+// - Anyone can READ a shop and its items (customers see stock),
+//   also across all shops (item search on the customer home).
 // - Only the owner can CHANGE their shop, items and naya pota.
 // - Naya pota (credit book) can only be READ by the owner.
 // - Missed sales (demandLog) are written by the backend only.
@@ -10,8 +11,39 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Customer home: search an item across every shop's items.
+    // Same as the per-shop rule below: items are public to read.
+    match /{path=**}/items/{itemId} {
+      allow read: if true;
+    }
+
     function isOwner(shopId) {
       return request.auth != null && request.auth.uid == shopId;
+    }
+
+    // Optional text field: missing, or a string up to max characters
+    function optText(d, key, max) {
+      return !(key in d) || (d[key] is string && d[key].size() <= max);
+    }
+    // Optional photo: missing, empty, or a small JPEG made by the owner page
+    function optPhoto(d, key, max) {
+      return !(key in d) || (d[key] is string && d[key].size() <= max
+             && (d[key] == "" || d[key].matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$')));
+    }
+    function optNumber(d, key, limit) {
+      return !(key in d) || d[key] == null || (d[key] is number && d[key] >= -limit && d[key] <= limit);
+    }
+    // Shop profile fields that customers see (Profile tab)
+    function validProfile(d) {
+      return optText(d, "area", 80) && optText(d, "description", 300) && optText(d, "hours", 80)
+          && optText(d, "phone", 16) && optText(d, "whatsapp", 16)
+          && (!("phone" in d) || d.phone.matches('^\\+?[0-9]{0,15}$'))
+          && (!("whatsapp" in d) || d.whatsapp.matches('^\\+?[0-9]{0,15}$'))
+          && optText(d, "mapsUrl", 500)
+          && (!("mapsUrl" in d) || d.mapsUrl == "" || d.mapsUrl.matches('^https://.*'))
+          && optNumber(d, "lat", 90) && optNumber(d, "lng", 180)
+          && optPhoto(d, "photo", 80000) && optPhoto(d, "banner", 300000)
+          && optText(d, "type", 30);
     }
 
     match /shops/{shopId} {
@@ -19,7 +51,8 @@ service cloud.firestore {
       allow create, update: if isOwner(shopId)
                             && request.resource.data.name is string
                             && request.resource.data.name.size() > 0
-                            && request.resource.data.name.size() <= 80;
+                            && request.resource.data.name.size() <= 80
+                            && validProfile(request.resource.data);
       allow delete: if false;
 
       match /items/{itemId} {

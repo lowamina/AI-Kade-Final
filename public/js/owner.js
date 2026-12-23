@@ -5,6 +5,7 @@ import { auth, db, doc, getDoc, onAuthStateChanged, signOut } from "./firebase.j
 import { initChat } from "./chat.js";
 import { initStock } from "./stock.js";
 import { initNaya } from "./naya.js";
+import { initProfile } from "./profile.js";
 
 const shopTitle = document.getElementById("shopTitle");
 
@@ -57,4 +58,5 @@ onAuthStateChanged(auth, async user => {
   initStock(uid);
   initNaya(uid);
   initChat(uid);
+  initProfile(uid, name => (shopTitle.textContent = name));
 });

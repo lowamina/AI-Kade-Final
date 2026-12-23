@@ -5,27 +5,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AI kade – Owner</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Sinhala:wght@400;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Sinhala:wght@400;600;700&display=swap" rel="stylesheet">
   <link href="css/style.css" rel="stylesheet">
 </head>
-<body class="d-flex flex-column vh-100">
+<body class="app owner-app d-flex flex-column vh-100">
 
-  <header class="brand-bar p-3 d-flex justify-content-between align-items-center gap-2">
+  <header class="brand-bar owner-head d-flex justify-content-between align-items-center gap-2">
     <div>
-      <h1 class="h5 mb-0">AI kade – Owner</h1>
+      <h1 class="h5 mb-0 fw-bold">AI kade</h1>
       <small id="shopTitle">Loading…</small>
     </div>
     <div class="d-flex gap-2">
-      <button id="shareBtn" class="btn btn-sm btn-outline-light">Copy shop link</button>
-      <button id="logoutBtn" class="btn btn-sm btn-light">Log out</button>
+      <button id="shareBtn" class="btn btn-sm btn-head">Copy shop link</button>
+      <button id="logoutBtn" class="btn btn-sm btn-head">Log out</button>
     </div>
   </header>
 
   <!-- Tabs -->
   <nav class="owner-tabs d-flex border-bottom bg-white" role="tablist">
-    <button class="tab-btn active" data-view="chatView" role="tab" aria-selected="true">💬 Chat</button>
-    <button class="tab-btn" data-view="stockView" role="tab" aria-selected="false">📦 Stock</button>
-    <button class="tab-btn" data-view="nayaView" role="tab" aria-selected="false">📒 Naya pota</button>
+    <button class="tab-btn active" data-view="chatView" role="tab" aria-selected="true"><svg class="ti" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/></svg><span>Chat</span></button>
+    <button class="tab-btn" data-view="stockView" role="tab" aria-selected="false"><svg class="ti" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4zM3 7v10l9 4 9-4V7"/></svg><span>Stock</span></button>
+    <button class="tab-btn" data-view="nayaView" role="tab" aria-selected="false"><svg class="ti" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h12a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3zM9 9h6M9 13h4"/></svg><span>Naya pota</span></button>
+    <button class="tab-btn" data-view="profileView" role="tab" aria-selected="false"><svg class="ti" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l1.5-5h15L21 9M4 9v11h16V9M3 9h18"/></svg><span>Profile</span></button>
   </nav>
 
   <!-- ================= CHAT ================= -->
@@ -33,11 +34,11 @@
     <main id="chat" class="flex-grow-1 overflow-auto p-3"></main>
 
     <form id="chatForm" class="p-2 bg-white border-top d-flex gap-2 align-items-center">
-      <label class="btn btn-outline-secondary mb-0" title="Send a bill photo">
-        📷 <input id="photoInput" type="file" accept="image/*" capture="environment" hidden>
+      <label class="btn btn-outline-success icon-only mb-0" title="Send a bill photo" aria-label="Send a bill photo">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg> <input id="photoInput" type="file" accept="image/*" capture="environment" hidden>
       </label>
-      <input id="textInput" class="form-control" placeholder="Type or tap 🎤" autocomplete="off" maxlength="1000">
-      <button id="micBtn" type="button" class="btn btn-success text-nowrap">🎤</button>
+      <input id="textInput" class="form-control" placeholder="Type, or tap the mic" autocomplete="off" maxlength="1000">
+      <button id="micBtn" type="button" class="btn btn-success icon-only text-nowrap" aria-label="Record a voice note"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
       <button id="sendBtn" type="submit" class="btn btn-success d-none">Send</button>
     </form>
   </section>
@@ -116,6 +117,97 @@
       </div>
       <div id="nayaList" class="list-group mb-4"></div>
       <p id="nayaEmpty" class="text-muted text-center d-none">No credit entries yet. Add the first one above.</p>
+    </div>
+  </section>
+
+  <!-- ================= SHOP PROFILE ================= -->
+  <section id="profileView" class="view flex-grow-1 overflow-auto p-3 d-none">
+    <div class="container-fluid px-0" style="max-width: 720px;">
+      <p class="text-muted small mb-2">This is what customers see on your shop page.
+        <a id="viewShopLink" href="shop.html" target="_blank" rel="noopener">View my shop page ↗</a></p>
+
+      <!-- live preview of the top of the shop page -->
+      <div class="shop-hero preview mb-3">
+        <div id="pfBannerPrev" class="shop-banner"></div>
+        <div class="shop-hero-body">
+          <div id="pfPhotoPrev" class="shop-avatar"></div>
+          <div>
+            <div id="pfNamePrev" class="fw-bold fs-5">Your shop</div>
+            <small id="pfAreaPrev" class="text-muted"></small>
+          </div>
+        </div>
+      </div>
+
+      <form id="profileForm" class="card card-body mb-4" novalidate>
+        <div class="row g-3">
+          <div class="col-12 col-sm-6">
+            <label class="form-label small mb-1" for="pfPhoto">Profile photo (your face or logo)</label>
+            <input id="pfPhoto" class="form-control form-control-sm" type="file" accept="image/*">
+            <button type="button" id="pfPhotoRemove" class="btn btn-link btn-sm px-0 d-none">Remove photo</button>
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label small mb-1" for="pfBanner">Banner (a wide photo of your shop front)</label>
+            <input id="pfBanner" class="form-control form-control-sm" type="file" accept="image/*">
+            <button type="button" id="pfBannerRemove" class="btn btn-link btn-sm px-0 d-none">Remove banner</button>
+          </div>
+
+          <div class="col-12 col-sm-6">
+            <label class="form-label small mb-1" for="pfName">Shop name</label>
+            <input id="pfName" class="form-control" maxlength="80" required>
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label small mb-1" for="pfArea">Area</label>
+            <input id="pfArea" class="form-control" maxlength="80" placeholder="e.g. Malabe">
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label small mb-1" for="pfType">Shop type</label>
+            <select id="pfType" class="form-select">
+              <option value="">Choose…</option>
+              <option>Groceries</option>
+              <option>Bakery</option>
+              <option>Fruits &amp; Veg</option>
+              <option>Pharmacy</option>
+              <option>Hardware</option>
+              <option>Other</option>
+            </select>
+            <small class="text-secondary">Customers can filter shops by type.</small>
+          </div>
+
+          <div class="col-12">
+            <label class="form-label small mb-1" for="pfDesc">About your shop</label>
+            <textarea id="pfDesc" class="form-control" rows="2" maxlength="300" placeholder="e.g. Family grocery shop since 1998. Fresh bread every morning."></textarea>
+          </div>
+
+          <div class="col-12 col-sm-6">
+            <label class="form-label small mb-1" for="pfPhone">Phone number</label>
+            <input id="pfPhone" class="form-control" type="tel" inputmode="tel" maxlength="20" placeholder="e.g. 0771234567">
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label small mb-1" for="pfWhatsapp">WhatsApp number (optional)</label>
+            <input id="pfWhatsapp" class="form-control" type="tel" inputmode="tel" maxlength="20" placeholder="Same as phone if empty">
+          </div>
+          <div class="col-12">
+            <small class="text-muted">Customers will see these numbers and can call or message you.</small>
+          </div>
+
+          <div class="col-12 col-sm-6">
+            <label class="form-label small mb-1" for="pfHours">Opening hours (optional)</label>
+            <input id="pfHours" class="form-control" maxlength="80" placeholder="e.g. 6 AM – 10 PM, every day">
+          </div>
+
+          <div class="col-12">
+            <label class="form-label small mb-1" for="pfMaps">Location (Google Maps link)</label>
+            <div class="input-group">
+              <input id="pfMaps" class="form-control" maxlength="500" placeholder="Paste the link from Google Maps → Share">
+              <button type="button" id="pfLocate" class="btn btn-outline-success">Use my location</button>
+            </div>
+            <small id="pfMapsInfo" class="text-muted d-block mt-1">Tap “Use my location” while you are in the shop, or paste a link from Google Maps.</small>
+          </div>
+        </div>
+
+        <p id="pfMsg" class="small mt-3 mb-0 d-none" role="status"></p>
+        <button id="pfSave" class="btn btn-success mt-3">Save profile</button>
+      </form>
     </div>
   </section>
 
