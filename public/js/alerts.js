@@ -14,6 +14,7 @@ export const VAPID_KEY = "BA_tAr0AG_Q7bPGRzjr-2wlOmrToDVNR2KgLtlSnVW7bbHWh3xpfWk
 const FCM = "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 const SAVED = "aikade-alerts";
 
+
 export function initAlerts(uid) {
   const $ = id => document.getElementById(id);
   const text = $("alertsText");

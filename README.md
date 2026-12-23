@@ -11,9 +11,9 @@ Built for **DevFest Sri Lanka 2026 · AI Kasthiram** by the **Prompt Kasthirams*
 | --- | --- |
 | **Live app** | https://ai-kade.web.app |
 | **Demo video** | https://youtu.be/hlD5TGHCKQY |
-| **Source code** | https://github.com/lowamina/AI-Kade-Final.git |
-| **Track** | Future of Work,Language & Local Knowledge |
-| **Team** | Prompt Kasthirams:  Lowamina Pigera , Raveen Fernando ,  Navanjana Kiriarachchi ,  Sanula Dilneth  |
+| **Source code** | https://github.com/lowamina/AI-Kade-Finala |
+| **Track** | [ add the track, e.g. Future of Work ] |
+| **Team** | Prompt Kasthirams: [ name 1 ], [ name 2 ], [ name 3 ], [ name 4 ] |
 
 [![Watch the AI kade demo](https://img.youtube.com/vi/hlD5TGHCKQY/hqdefault.jpg)](https://youtu.be/hlD5TGHCKQY)
 
@@ -218,8 +218,8 @@ Runs 90 tests with a fake Firebase and a fake Gemini, so they need no internet o
 - **Google AI Studio**: writing and testing the prompts, API keys
 - **Google Antigravity**: the IDE used to build the project, including its built-in Gemini agent
 - **Google AI Studio Build**: an early version of the app was prototyped in AI Studio's app builder
-- **Google Gemini**: coding assistant for parts of the code, tests and documentation
-
+- **Claude (Anthropic)**: coding assistant for parts of the code, tests and documentation
+- [ add any other tool a teammate used ]
 
 ## License
 
