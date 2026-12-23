@@ -9,7 +9,7 @@ import { swReady, isIos, isInstalled, canInstall, install, onInstallChange } fro
 // STEP: Firebase console → Project settings → Cloud Messaging →
 // Web Push certificates → "Generate key pair" → copy the key here.
 // (This key is public. It is not a secret.)
-export const VAPID_KEY = "";
+export const VAPID_KEY = "BA_tAr0AG_Q7bPGRzjr-2wlOmrToDVNR2KgLtlSnVW7bbHWh3xpfWkY51KqFTAjJTA1woXbx9KETC3MhMUkdIAE";
 
 const FCM = "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 const SAVED = "aikade-alerts";

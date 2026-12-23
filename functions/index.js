@@ -470,8 +470,11 @@ async function alertOwner(shopId, orderId, order) {
 }
 exports.alertOwner = alertOwner;
 
+// Firestore triggers must run in the same place as the database (asia-south1, Mumbai)
+const FIRESTORE_REGION = "asia-south1";
+
 exports.onNewOrder = onDocumentCreated(
-  { document: "shops/{shopId}/orders/{orderId}", memory: "256MiB" },
+  { document: "shops/{shopId}/orders/{orderId}", region: FIRESTORE_REGION, memory: "256MiB" },
   async event => {
     const order = event.data?.data();
     if (!order || order.status !== "new") return;
