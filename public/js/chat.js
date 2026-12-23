@@ -137,6 +137,7 @@ export function initChat(uid) {
       case "add_item": return `New item: ${esc(a.name)}${a.nameSi ? " (" + esc(a.nameSi) + ")" : ""}${a.qty ? " · " + a.qty : ""}${a.price ? " · " + rs(a.price) : ""}`;
       case "add_credit": return `Naya: ${esc(whoLabel(a))} took ${rs(a.amount)}${a.note ? " (" + esc(a.note) + ")" : ""}`;
       case "add_payment": return `Naya: ${esc(whoLabel(a))} paid ${rs(a.amount)}`;
+      case "set_open": return a.open ? "Shop: OPEN (customers can order)" : "Shop: CLOSED (customers can't order)";
       default: return "";
     }
   }
@@ -262,6 +263,9 @@ export function initChat(uid) {
           nayaEntryWrite(batch, uid, target, "credit", Math.round(a.amount), a.note || "");
           break;
         }
+        case "set_open":
+          batch.set(doc(db, "shops", uid), { open: a.open === true }, { merge: true });
+          break;
         case "add_payment": {
           const customer = a._match || getCustomers().find(x => x.id === a._choice);
           const owes = customer ? balanceOf(customer) : 0;

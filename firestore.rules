@@ -77,6 +77,15 @@ service cloud.firestore {
           && request.resource.data.stockTaken is bool;
       }
 
+      // Phones that get order alerts. Only the owner, and only a token + label.
+      match /devices/{deviceId} {
+        allow read, delete: if isOwner(shopId);
+        allow create, update: if isOwner(shopId)
+          && request.resource.data.keys().hasOnly(["token", "label", "updatedAt"])
+          && request.resource.data.token is string && request.resource.data.token.size() < 4096
+          && request.resource.data.label is string && request.resource.data.label.size() <= 80;
+      }
+
       match /demandLog/{logId} {
         allow read: if isOwner(shopId);
         allow write: if false;   // only the backend (Admin SDK) writes here

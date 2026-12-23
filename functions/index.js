@@ -25,12 +25,14 @@
 // =====================================================
 
 const { onRequest } = require("firebase-functions/v2/https");
+const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { defineSecret, defineString } = require("firebase-functions/params");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
 const { AGENT_INSTRUCTIONS, AGENT_SCHEMA, ASK_INSTRUCTIONS, ASK_SCHEMA } = require("./prompts");
-const { quickUnderstand, quickAsk, slug } = require("./quick");
+const { quickUnderstand, quickAsk, quickOpenClose, slug } = require("./quick");
 const { checkOrder, receipt } = require("./orders");
+const { orderAlert, sendAlert } = require("./notify");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -205,6 +207,9 @@ function cleanActions(actions, items, customers = []) {
           out.push({ type: a.type, itemId: a.itemId, qty: Math.round(a.qty) });
         }
         break;
+      case "set_open":
+        if (typeof a.open === "boolean" && !out.some(x => x.type === "set_open")) out.push({ type: a.type, open: a.open });
+        break;
       case "set_price":
         if (ids.has(a.itemId) && positive(a.price)) out.push({ type: a.type, itemId: a.itemId, price: Math.round(a.price) });
         break;
@@ -285,6 +290,8 @@ exports.agent = onRequest(
 
       // 1. Clear typed messages: understood instantly, no AI needed
       if (kind === "text") {
+        const openClose = quickOpenClose(text);
+        if (openClose) return res.json(openClose);
         const quick = quickUnderstand(text, items, customers);
         if (quick) return res.json({ ...quick, actions: cleanActions(quick.actions, items, customers) });
       }
@@ -445,6 +452,33 @@ exports.getOrder = onRequest(
     } catch (err) {
       logger.error("getOrder failed", err);
       return res.status(500).json({ error: "Could not load the order. Please try again." });
+    }
+  }
+);
+
+// ---------- onNewOrder : phone alert to the owner ----------
+// Runs by itself when placeOrder saves an order. Online (PayHere) orders that
+// are still waiting for payment are skipped; they alert when payment succeeds.
+async function alertOwner(shopId, orderId, order) {
+  const devices = await db.collection(`shops/${shopId}/devices`).get();
+  const tokens = devices.docs.map(d => d.data().token).filter(t => typeof t === "string" && t);
+  if (!tokens.length) return 0;
+  const { sent, dead } = await sendAlert(admin.messaging(), tokens, orderAlert(shopId, orderId, order));
+  // forget phones that uninstalled or turned alerts off
+  await Promise.all(devices.docs.filter(d => dead.includes(d.data().token)).map(d => d.ref.delete()));
+  return sent;
+}
+exports.alertOwner = alertOwner;
+
+exports.onNewOrder = onDocumentCreated(
+  { document: "shops/{shopId}/orders/{orderId}", memory: "256MiB" },
+  async event => {
+    const order = event.data?.data();
+    if (!order || order.status !== "new") return;
+    try {
+      await alertOwner(event.params.shopId, event.params.orderId, order);
+    } catch (err) {
+      logger.error("order alert failed", err);
     }
   }
 );

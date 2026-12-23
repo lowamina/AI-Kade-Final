@@ -102,6 +102,11 @@ Naya pota (credit book):
 - add_credit: a customer took goods on credit. Use customer and amount (Rs.), note optional.
 - add_payment: a customer paid back credit. Use customer and amount (Rs.).
 
+Shop open / closed:
+- set_open: the owner opens or closes the shop for customers. Use open (true/false).
+  "kade wahanawa" / "කඩේ වහනවා" / "கடை மூடு" / "closing the shop" = open false.
+  "kade arinawa" / "කඩේ අරිනවා" / "கடை திற" / "shop is open" = open true.
+
 You cannot do anything else. In particular, there is no customer phone number or ID,
 no discounts or promotions, and no owner availability status in this app yet.
 If the owner asks for one of these, say it isn't available yet and return no actions.
@@ -220,7 +225,7 @@ const AGENT_SCHEMA = {
         properties: {
           type: {
             type: "STRING",
-            enum: ["set_stock", "add_qty", "remove_qty", "set_qty", "set_price", "add_item", "add_credit", "add_payment"]
+            enum: ["set_stock", "add_qty", "remove_qty", "set_qty", "set_price", "add_item", "add_credit", "add_payment", "set_open"]
           },
           itemId: { type: "STRING", nullable: true },
           name: { type: "STRING", nullable: true },
@@ -231,7 +236,8 @@ const AGENT_SCHEMA = {
           price: { type: "NUMBER", nullable: true },
           customer: { type: "STRING", nullable: true },
           amount: { type: "NUMBER", nullable: true },
-          note: { type: "STRING", nullable: true }
+          note: { type: "STRING", nullable: true },
+          open: { type: "BOOLEAN", nullable: true }
         },
         required: ["type"]
       }

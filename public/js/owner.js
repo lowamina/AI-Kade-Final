@@ -7,6 +7,8 @@ import { initStock, getItems } from "./stock.js";
 import { initOrders } from "./orders.js";
 import { initNaya } from "./naya.js";
 import { initProfile } from "./profile.js";
+import { initAlerts } from "./alerts.js";
+import { initOpenSwitch } from "./openclose.js";
 
 const shopTitle = document.getElementById("shopTitle");
 
@@ -21,6 +23,11 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
   });
 });
 
+// Open the Orders tab from an alert (owner.html#orders, or a tap on a notification)
+const openOrders = () => document.querySelector('.tab-btn[data-view="ordersView"]')?.click();
+if (location.hash === "#orders") openOrders();
+navigator.serviceWorker?.addEventListener("message", e => { if (e.data?.type === "open-orders") openOrders(); });
+
 // ---------- log out + share ----------
 document.getElementById("logoutBtn").addEventListener("click", async () => {
   await signOut(auth);
@@ -28,14 +35,16 @@ document.getElementById("logoutBtn").addEventListener("click", async () => {
 });
 
 document.getElementById("shareBtn").addEventListener("click", async e => {
+  const label = e.currentTarget.querySelector(".lbl");
   const link = `${location.origin}/shop.html?shop=${auth.currentUser.uid}`;
   try {
     await navigator.clipboard.writeText(link);
-    e.target.textContent = "Link copied ✓";
+    label.textContent = "Link copied";
+    e.currentTarget.classList.add("copied");
   } catch {
     prompt("Copy your shop link:", link);
   }
-  setTimeout(() => (e.target.textContent = "Copy shop link"), 2000);
+  setTimeout(() => { label.textContent = "Copy shop link"; document.getElementById("shareBtn").classList.remove("copied"); }, 2000);
 });
 
 // ---------- login check (runs once) ----------
@@ -58,6 +67,8 @@ onAuthStateChanged(auth, async user => {
   const uid = user.uid;
   initStock(uid);
   initOrders(uid, getItems);
+  initOpenSwitch(uid);
+  initAlerts(uid);
   initNaya(uid);
   initChat(uid);
   initProfile(uid, name => (shopTitle.textContent = name));

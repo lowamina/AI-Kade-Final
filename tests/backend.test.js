@@ -21,6 +21,7 @@ const fakeAdmin = {
 const fakeModules = {
   "firebase-admin": fakeAdmin,
   "firebase-functions/v2/https": { onRequest: (opts, fn) => fn },
+  "firebase-functions/v2/firestore": { onDocumentCreated: (opts, fn) => fn, onDocumentUpdated: (opts, fn) => fn },
   "firebase-functions/params": {
     defineSecret: () => ({ value: () => "TEST_KEY" }),
     defineString: (n, o) => ({ value: () => o.default })

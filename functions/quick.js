@@ -218,4 +218,33 @@ function quickAsk(question, items) {
   return { reply: text, status, itemName: name, source: "quick" };
 }
 
-module.exports = { quickUnderstand, quickAsk, slug };
+// ---------- "kade wahanawa" / "kade arinawa": open or close the shop ----------
+// Only short messages that are clearly about opening or closing.
+const CLOSE_WORDS = [
+  "kade wahanawa", "kade wahanna", "kade wahala", "kade wahuwa", "kade wahuva", "kade wahapan", "kade wahanne",
+  "kade close", "close kade", "close the shop", "shop close", "shop closed", "closing the shop", "closing now", "kade closed",
+  "කඩේ වහනවා", "කඩේ වහන්න", "කඩේ වැහුවා", "කඩේ වහලා", "කඩය වහනවා", "කඩය වැහුවා",
+  "kadai moodu", "kadai mooduren", "kadai moodiyachu", "கடை மூடு", "கடை மூடப்பட்டது", "கடையை மூடு", "கடை மூடுகிறேன்"
+];
+const OPEN_WORDS = [
+  "kade arinawa", "kade arinna", "kade arala", "kade aruwa", "kade aruva", "kade aranawa", "kade aerala", "kade ariya",
+  "kade open", "open kade", "open the shop", "shop open", "shop is open", "opening the shop", "kade opened", "we are open",
+  "කඩේ අරිනවා", "කඩේ අරින්න", "කඩේ ඇරියා", "කඩේ ඇරලා", "කඩේ අරලා", "කඩය අරිනවා", "කඩය ඇරියා",
+  "kadai thira", "kadai thiranthachu", "kadai thirakiren", "கடை திற", "கடை திறந்தது", "கடையை திற", "கடை திறக்கிறேன்"
+];
+function quickOpenClose(text) {
+  const t = String(text || "").toLowerCase().replace(/[.!?,।]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!t || t.length > 50 || /\d/.test(t)) return null;
+  const close = CLOSE_WORDS.some(w => t.includes(w));
+  const open = OPEN_WORDS.some(w => t.includes(w));
+  if (close === open) return null;          // neither, or both → not clear
+  return {
+    heard: String(text).trim(),
+    reply: open ? "Open the shop? Customers will see “Open now” and can order." : "Close the shop? Customers will see “Closed now” and can't order until you open again.",
+    needsClarification: false,
+    actions: [{ type: "set_open", open }],
+    source: "quick"
+  };
+}
+
+module.exports = { quickUnderstand, quickAsk, quickOpenClose, slug };
