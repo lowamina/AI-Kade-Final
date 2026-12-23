@@ -9,6 +9,7 @@ import {
 } from "./firebase.js";
 import { telLink, whatsappLink, directionsLink } from "./shopinfo.js";
 import { itemMatches, findShops, distanceKm, formatKm, walkTime, hasPoint } from "./finder.js";
+import { getCart, setQty, cartLines, myOrders } from "./cart.js";
 
 const params = new URLSearchParams(location.search);
 const shopId = params.get("shop");
@@ -112,6 +113,27 @@ function showHome() {
   $("homeSearchForm").addEventListener("submit", e => { e.preventDefault(); input.blur(); render(); });
   clear.addEventListener("click", () => { input.value = ""; input.focus(); render(); });
 
+  // Add from the search results, without opening the shop
+  $("shopCards").addEventListener("click", e => {
+    const btn = e.target.closest(".btn-add");
+    if (!btn) return;
+    const { shop: sid, item } = btn.dataset;
+    setQty(sid, item, (getCart(sid)[item] || 0) + 1);
+    const s = shops.find(x => x.id === sid);
+    const { count, total } = cartLines(getCart(sid), itemsByShop[sid] || []);
+    showToast(`Added to ${s?.name || "the shop"}'s cart · ${count} item${count === 1 ? "" : "s"} · ${rs(total)}`,
+      `checkout.html?shop=${encodeURIComponent(sid)}`);
+    render();
+  });
+
+  // Orders this customer made from this phone (last 7 days)
+  const recent = myOrders();
+  $("myOrders").classList.toggle("d-none", !recent.length);
+  $("myOrdersList").innerHTML = recent.map(o => `
+    <a class="my-order" href="order.html?shop=${encodeURIComponent(o.shopId)}&order=${encodeURIComponent(o.orderId)}">
+      <b>#${esc(o.code)}</b><span>${esc(o.shopName || "")}</span><span>${rs(o.total)}</span>
+    </a>`).join("");
+
   function renderChips() {
     const types = [...new Set(shops.map(s => s.type || "Other"))].sort((a, b) => (a === "Other") - (b === "Other") || a.localeCompare(b));
     if (type && !types.includes(type)) type = "";
@@ -166,6 +188,15 @@ function showHome() {
   }
 }
 
+let toastTimer;
+function showToast(text, href) {
+  const t = $("toast");
+  t.innerHTML = `<span>${esc(text)}</span>${href ? `<a href="${esc(href)}">Checkout</a>` : ""}`;
+  t.classList.remove("d-none");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.add("d-none"), 5000);
+}
+
 const shopLink = (id, q) => `shop.html?shop=${encodeURIComponent(id)}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
 
 function distanceHtml(km) {
@@ -211,6 +242,8 @@ function itemCard({ shop: s, km, matches }, q) {
           <b>${esc(i.name)}${i.nameSi && i.nameSi !== i.name ? ` · ${esc(i.nameSi)}` : ""}</b>
           <small>${rs(i.price)}${i.unit ? " / " + esc(i.unit) : ""}${i.qty != null && i.qty !== "" ? ` · ${esc(i.qty)} left` : ""}</small>
         </span>
+        ${typeof i.price === "number" && s.open !== false ? `<button type="button" class="btn btn-success btn-add" data-shop="${esc(s.id)}" data-item="${esc(i.id)}" aria-label="Add ${esc(i.name)} from ${esc(s.name)} to cart">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11h11L21 8H7"/><circle cx="10" cy="20" r="1.5"/><circle cx="17" cy="20" r="1.5"/></svg>${(getCart(s.id)[i.id] || 0) ? `${getCart(s.id)[i.id]} in cart` : "Add"}</button>` : ""}
       </div>`).join("")}
     ${matches.length > shown.length ? `<small class="text-secondary">+${matches.length - shown.length} more</small>` : ""}
     <div class="card-actions">
@@ -263,6 +296,8 @@ function showShop(id) {
     pill.classList.toggle("d-none", !("open" in s));
     pill.className = `open-pill ${s.open === false ? "closed" : ""} ${"open" in s ? "" : "d-none"}`;
     pill.textContent = s.open === false ? "Closed now" : "Open now";
+    $("closedNote").classList.toggle("d-none", s.open !== false);
+    if (items.length) render();
 
     const call = telLink(s.phone);
     const wa = whatsappLink(s.whatsapp || s.phone);
@@ -286,21 +321,60 @@ function showShop(id) {
   function render() {
     const q = search.value.trim();
     const shown = items.filter(i => itemMatches(i, q));
+    const cart = getCart(id);
+    const closed = shop.open === false;
     $("itemCount").textContent = `${items.length} item${items.length === 1 ? "" : "s"}`;
     empty.classList.toggle("d-none", shown.length > 0);
     list.innerHTML = shown.map(i => {
       const inStock = i.inStock !== false;
+      const canBuy = inStock && typeof i.price === "number" && !closed;
+      const max = typeof i.qty === "number" ? Math.min(99, i.qty) : 99;
+      const n = canBuy ? Math.min(cart[i.id] || 0, max) : 0;
       const t = tint(i.name);
+      const label = esc(i.name || i.nameSi);
       return `
         <div class="item-card ${inStock ? "" : "out"}">
           <span class="item-tile" style="background:${t}22;color:${t}">${esc(firstLetter(i.name))}</span>
           <span class="item-name">${esc(i.nameSi || i.name)}</span>
           <small class="item-sub">${esc(i.nameSi ? i.name : "")}${i.nameSi && i.unit ? " · " : ""}${esc(i.unit || "")}</small>
           <span class="item-price">${rs(i.price)}</span>
-          <span class="${inStock ? "stock-in" : "stock-out"}">${inStock ? "In stock" : "Out of stock"}</span>
+          <span class="item-foot">
+            <span class="${inStock ? "stock-in" : "stock-out"}">${inStock ? "In stock" : "Out of stock"}</span>
+            ${!canBuy ? "" : n ? `
+              <span class="stepper" role="group" aria-label="${label} in cart">
+                <button type="button" data-step="-1" data-id="${esc(i.id)}" aria-label="Remove one ${label}">−</button>
+                <span aria-live="polite">${n}</span>
+                <button type="button" data-step="1" data-id="${esc(i.id)}" ${n >= max ? "disabled" : ""} aria-label="Add one more ${label}">+</button>
+              </span>` : `
+              <button type="button" class="add-btn" data-step="1" data-id="${esc(i.id)}" aria-label="Add ${label} to cart">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              </button>`}
+          </span>
         </div>`;
     }).join("");
+    renderCartBar();
   }
+
+  list.addEventListener("click", e => {
+    const btn = e.target.closest("[data-step]");
+    if (!btn) return;
+    const cart = getCart(id);
+    setQty(id, btn.dataset.id, (cart[btn.dataset.id] || 0) + Number(btn.dataset.step));
+    render();
+  });
+
+  function renderCartBar() {
+    const { count, total } = cartLines(getCart(id), items);
+    const bar = $("cartBar");
+    bar.classList.toggle("d-none", !count);
+    document.body.classList.toggle("has-cart", !!count);
+    $("cartCount").textContent = `${count} item${count === 1 ? "" : "s"} · ${rs(total)}`;
+    $("cartGo").href = `checkout.html?shop=${encodeURIComponent(id)}`;
+  }
+  // the cart may change in another tab (checkout)
+  window.addEventListener("storage", render);
+  window.addEventListener("pageshow", render);
+
   search.addEventListener("input", render);
 
   // share this shop

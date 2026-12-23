@@ -34,6 +34,7 @@ export function initProfile(uid, onName = () => {}) {
     onName(s.name || "");
     if (editing && loaded) return;            // don't overwrite what the owner is typing
     for (const [key, input] of Object.entries(fields)) input.value = s[key] || "";
+    $("pfDelivery").checked = s.delivery === true;
     photo = s.photo || ""; banner = s.banner || "";
     lat = typeof s.lat === "number" ? s.lat : null;
     lng = typeof s.lng === "number" ? s.lng : null;
@@ -118,6 +119,7 @@ export function initProfile(uid, onName = () => {}) {
       await setDoc(doc(db, "shops", uid), {
         name: v.name, area: v.area, type: v.type, description: v.description, hours: v.hours,
         phone, whatsapp,
+        delivery: $("pfDelivery").checked,
         mapsUrl: v.mapsUrl ? maps.link : "",
         lat: maps.lat ?? null, lng: maps.lng ?? null,
         photo, banner,

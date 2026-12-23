@@ -38,6 +38,10 @@
     </header>
 
     <main class="wrap py-3">
+      <section id="myOrders" class="my-orders d-none" aria-label="Your orders">
+        <h2 class="h6 mb-2">Your orders</h2>
+        <div id="myOrdersList" class="my-orders-list"></div>
+      </section>
       <div id="typeChips" class="chips" role="group" aria-label="Shop type"></div>
       <div class="list-head">
         <h2 id="resultTitle" class="h5 mb-0">All shops near you</h2>
@@ -73,6 +77,7 @@
           <p id="heroMeta" class="shop-hero-meta"></p>
           <p id="heroDesc" class="shop-hero-desc d-none"></p>
           <div id="heroActions" class="hero-actions"></div>
+          <p id="closedNote" class="closed-note d-none">This shop is closed now. You can look, but ordering opens when the shop opens.</p>
         </div>
       </section>
 
@@ -101,6 +106,17 @@
       </div>
     </main>
   </div>
+
+  <!-- cart bar (shop page) -->
+  <div id="cartBar" class="cart-bar d-none">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11h11L21 8H7"/><circle cx="10" cy="20" r="1.5"/><circle cx="17" cy="20" r="1.5"/></svg>
+    <span class="flex-grow-1">
+      <b id="cartCount">0 items</b>
+      <small>Pay cash on delivery or at the shop</small>
+    </span>
+    <a id="cartGo" class="cart-go" href="checkout.html">Checkout</a>
+  </div>
+  <div id="toast" class="toast-bar d-none" role="status"></div>
 
   <p id="shopError" class="text-danger text-center mt-4 d-none" role="alert"></p>
 

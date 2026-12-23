@@ -3,7 +3,8 @@
 // =====================================================
 import { auth, db, doc, getDoc, onAuthStateChanged, signOut } from "./firebase.js";
 import { initChat } from "./chat.js";
-import { initStock } from "./stock.js";
+import { initStock, getItems } from "./stock.js";
+import { initOrders } from "./orders.js";
 import { initNaya } from "./naya.js";
 import { initProfile } from "./profile.js";
 
@@ -56,6 +57,7 @@ onAuthStateChanged(auth, async user => {
 
   const uid = user.uid;
   initStock(uid);
+  initOrders(uid, getItems);
   initNaya(uid);
   initChat(uid);
   initProfile(uid, name => (shopTitle.textContent = name));

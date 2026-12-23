@@ -24,6 +24,7 @@
   <!-- Tabs -->
   <nav class="owner-tabs d-flex border-bottom bg-white" role="tablist">
     <button class="tab-btn active" data-view="chatView" role="tab" aria-selected="true"><svg class="ti" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/></svg><span>Chat</span></button>
+    <button class="tab-btn" data-view="ordersView" role="tab" aria-selected="false"><span class="ti-wrap"><svg class="ti" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg><span id="ordersBadge" class="tab-badge d-none">0</span></span><span>Orders</span></button>
     <button class="tab-btn" data-view="stockView" role="tab" aria-selected="false"><svg class="ti" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4zM3 7v10l9 4 9-4V7"/></svg><span>Stock</span></button>
     <button class="tab-btn" data-view="nayaView" role="tab" aria-selected="false"><svg class="ti" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h12a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3zM9 9h6M9 13h4"/></svg><span>Naya pota</span></button>
     <button class="tab-btn" data-view="profileView" role="tab" aria-selected="false"><svg class="ti" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l1.5-5h15L21 9M4 9v11h16V9M3 9h18"/></svg><span>Profile</span></button>
@@ -41,6 +42,15 @@
       <button id="micBtn" type="button" class="btn btn-success icon-only text-nowrap" aria-label="Record a voice note"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
       <button id="sendBtn" type="submit" class="btn btn-success d-none">Send</button>
     </form>
+  </section>
+
+  <!-- ================= ORDERS ================= -->
+  <section id="ordersView" class="view flex-grow-1 overflow-auto p-3 d-none">
+    <div class="container-fluid px-0" style="max-width: 720px;">
+      <div id="orderFilters" class="chips" role="group" aria-label="Show orders"></div>
+      <div id="ordersList" class="d-flex flex-column gap-3"></div>
+      <p id="ordersEmpty" class="empty-box mt-2 d-none"></p>
+    </div>
   </section>
 
   <!-- ================= STOCK ================= -->
@@ -194,6 +204,12 @@
             <label class="form-label small mb-1" for="pfHours">Opening hours (optional)</label>
             <input id="pfHours" class="form-control" maxlength="80" placeholder="e.g. 6 AM – 10 PM, every day">
           </div>
+          <div class="col-12 col-sm-6 d-flex align-items-end">
+            <div class="form-check form-switch switch-lg mb-2">
+              <input class="form-check-input" type="checkbox" role="switch" id="pfDelivery">
+              <label class="form-check-label" for="pfDelivery"><b>We deliver</b><br><small class="text-secondary">Customers can choose delivery when they order</small></label>
+            </div>
+          </div>
 
           <div class="col-12">
             <label class="form-label small mb-1" for="pfMaps">Location (Google Maps link)</label>
@@ -210,6 +226,8 @@
       </form>
     </div>
   </section>
+
+  <div id="orderToast" class="toast-bar order-toast d-none" role="status"></div>
 
   <script type="module" src="js/owner.js"></script>
 </body>

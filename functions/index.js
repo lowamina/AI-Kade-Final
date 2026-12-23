@@ -9,6 +9,14 @@
 //   The agent only SUGGESTS changes. The owner confirms in the app,
 //   and the app saves them (Firestore rules allow only the owner).
 //
+// POST placeOrder  (public, for customers)
+//   body: { shopId, lines: [{itemId, qty}], name, phone, how, address?, note?, payment }
+//   returns: { orderId, code, total }  - prices come from Firestore, not the browser
+//
+// POST getOrder    (public, the customer's receipt)
+//   body: { shopId, orderId }   orderId is long and random, so it works as a secret link
+//   returns: the receipt (items, total, status, shop contact)
+//
 // POST /api/ask    (public, for customers)
 //   body: { shopId, question }
 //   returns: { reply, status }
@@ -22,6 +30,7 @@ const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
 const { AGENT_INSTRUCTIONS, AGENT_SCHEMA, ASK_INSTRUCTIONS, ASK_SCHEMA } = require("./prompts");
 const { quickUnderstand, quickAsk, slug } = require("./quick");
+const { checkOrder, receipt } = require("./orders");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -374,6 +383,68 @@ exports.ask = onRequest(
     } catch (err) {
       logger.error("ask failed", err);
       return res.status(500).json({ error: friendlyError(err) });
+    }
+  }
+);
+
+// ---------- placeOrder : customer checkout (cash on delivery) ----------
+// Limit per phone network address, so one person can't flood a shop with orders
+const orderTimes = new Map();
+function tooManyOrders(ip, max = 6, minutes = 10) {
+  const now = Date.now();
+  const recent = (orderTimes.get(ip) || []).filter(t => now - t < minutes * 60000);
+  recent.push(now);
+  orderTimes.set(ip, recent);
+  return recent.length > max;
+}
+
+const validShopId = id => typeof id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(id);
+
+exports.placeOrder = onRequest(
+  { memory: "256MiB", timeoutSeconds: 60, cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
+    const body = req.body || {};
+    if (!validShopId(body.shopId)) return res.status(400).json({ error: "Unknown shop." });
+    if (tooManyOrders(req.ip || "unknown")) {
+      return res.status(429).json({ error: "Too many orders from this phone. Please wait a few minutes or call the shop." });
+    }
+    try {
+      const shopSnap = await db.doc(`shops/${body.shopId}`).get();
+      if (!shopSnap.exists) return res.status(404).json({ error: "This shop does not exist." });
+      const items = await loadItems(body.shopId);
+      const result = checkOrder(body, shopSnap.data(), items);
+      if (result.error) return res.status(400).json({ error: result.error });
+
+      const now = admin.firestore.FieldValue.serverTimestamp();
+      const ref = await db.collection(`shops/${body.shopId}/orders`).add({ ...result.order, createdAt: now, updatedAt: now });
+      return res.json({ orderId: ref.id, code: result.order.code, total: result.order.total });
+    } catch (err) {
+      logger.error("placeOrder failed", err);
+      return res.status(500).json({ error: "Could not place the order. Please try again." });
+    }
+  }
+);
+
+// ---------- getOrder : the customer's receipt + live status ----------
+exports.getOrder = onRequest(
+  { memory: "256MiB", timeoutSeconds: 30, cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
+    const { shopId, orderId } = req.body || {};
+    if (!validShopId(shopId) || typeof orderId !== "string" || !/^[A-Za-z0-9]{15,40}$/.test(orderId)) {
+      return res.status(400).json({ error: "This receipt link is not valid." });
+    }
+    try {
+      const [orderSnap, shopSnap] = await Promise.all([
+        db.doc(`shops/${shopId}/orders/${orderId}`).get(),
+        db.doc(`shops/${shopId}`).get()
+      ]);
+      if (!orderSnap.exists) return res.status(404).json({ error: "Order not found. Check the link." });
+      return res.json(receipt(orderId, orderSnap.data(), shopSnap.exists ? shopSnap.data() : {}));
+    } catch (err) {
+      logger.error("getOrder failed", err);
+      return res.status(500).json({ error: "Could not load the order. Please try again." });
     }
   }
 );

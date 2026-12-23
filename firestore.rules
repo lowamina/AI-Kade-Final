@@ -43,7 +43,9 @@ service cloud.firestore {
           && (!("mapsUrl" in d) || d.mapsUrl == "" || d.mapsUrl.matches('^https://.*'))
           && optNumber(d, "lat", 90) && optNumber(d, "lng", 180)
           && optPhoto(d, "photo", 80000) && optPhoto(d, "banner", 300000)
-          && optText(d, "type", 30);
+          && optText(d, "type", 30)
+          && (!("delivery" in d) || d.delivery is bool)
+          && (!("open" in d) || d.open is bool);
     }
 
     match /shops/{shopId} {
@@ -62,6 +64,17 @@ service cloud.firestore {
 
       match /naya/{customerId} {
         allow read, write: if isOwner(shopId);
+      }
+
+      // Orders: created by the backend (placeOrder) with prices checked there.
+      // Only the owner reads them, and may only move the status along.
+      match /orders/{orderId} {
+        allow read: if isOwner(shopId);
+        allow create, delete: if false;
+        allow update: if isOwner(shopId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "stockTaken", "updatedAt"])
+          && request.resource.data.status in ["new", "accepted", "ready", "done", "cancelled"]
+          && request.resource.data.stockTaken is bool;
       }
 
       match /demandLog/{logId} {
