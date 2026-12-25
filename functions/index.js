@@ -25,7 +25,7 @@
 // =====================================================
 
 const { onRequest } = require("firebase-functions/v2/https");
-const { onDocumentCreated, onDocumentUpdated, onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { onDocumentCreated, onDocumentUpdated } = require("firebase-functions/v2/firestore");
 const { defineSecret, defineString } = require("firebase-functions/params");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
@@ -641,9 +641,9 @@ exports.deleteShop = onRequest(
 );
 
 // ---------- item photos: Open Food Facts + Wikimedia Commons, Gemini picks ----------
-// A new item (or a renamed one) gets a matching photo by itself. The same search
-// ("samba rice") is shared by every shop through photoCache, so Gemini only
-// checks each kind of item once. The owner can change or remove it any time.
+// Only when the owner asks (Find photo / Another photo / Find photos for all).
+// Saving an item never adds a photo by itself. The same search ("samba rice")
+// is shared by every shop through photoCache, so Gemini checks each kind once.
 const photoKeyId = q => q.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80) || "x";
 const geminiPick = req => callGemini(req, "low");
 
@@ -662,24 +662,6 @@ async function autoPhoto(item, q, skip = []) {
   return photo || null;
 }
 exports.autoPhoto = autoPhoto;
-
-exports.onItemWritten = onDocumentWritten(
-  { document: "shops/{shopId}/items/{itemId}", region: FIRESTORE_REGION, memory: "256MiB", timeoutSeconds: 120, secrets: [GEMINI_API_KEY] },
-  async event => {
-    const after = event.data?.after;
-    if (!after?.exists) return;
-    const item = after.data();
-    if (item.photoBy === "owner") return;                // the owner chose a photo (or none)
-    const q = photoQuery(item);
-    if (!q || item.photoKey === q) return;               // already looked for this name
-    try {
-      const photo = await autoPhoto(item, q);
-      await after.ref.update({ photo, photoKey: q, photoBy: photo ? "auto" : "none" });
-    } catch (err) {
-      logger.error("item photo failed", { item: item.name, err: String(err.message || err) });
-    }
-  }
-);
 
 // Owner buttons in the Stock tab:
 //   { action: "another", itemId }  another photo for this item

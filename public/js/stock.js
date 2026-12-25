@@ -74,23 +74,14 @@ export function initStock(uid) {
     if (url && /^(https:|data:image\/)/.test(url)) {
       return `<img class="stock-thumb" src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" title="${esc(i.photo.credit || "")}">`;
     }
-    const searching = isSearching(i);
-    return `<span class="stock-thumb empty" aria-hidden="true">${searching ? "…" : esc(([...(i.name || "?")][0] || "?").toUpperCase())}</span>`;
-  }
-  // Just added or renamed (last minute) and not looked at yet → the server is searching
-  function isSearching(i) {
-    if (i.photo?.url || i.photoBy) return false;
-    const t = i.updatedAt?.toDate?.()?.getTime?.() || 0;
-    return Date.now() - t < 60000;
+    return `<span class="stock-thumb empty" aria-hidden="true">${esc(([...(i.name || "?")][0] || "?").toUpperCase())}</span>`;
   }
   function photoActions(i) {
     const has = !!i.photo?.url;
     const auto = has && i.photoBy !== "owner";
-    const label = !has && isSearching(i) ? "Finding a photo…" : "";
     return [
-      label && `<small class="text-secondary">${label}</small>`,
       auto && `<button type="button" class="link-btn" data-photo="another" data-id="${esc(i.id)}">Another photo</button>`,
-      !has && !isSearching(i) && `<button type="button" class="link-btn" data-photo="find" data-id="${esc(i.id)}">Find photo</button>`,
+      !has && `<button type="button" class="link-btn" data-photo="find" data-id="${esc(i.id)}">Find photo</button>`,
       `<label class="link-btn mb-0">My photo<input type="file" accept="image/*" capture="environment" class="d-none photo-file" data-id="${esc(i.id)}"></label>`,
       has && `<button type="button" class="link-btn text-danger" data-photo="remove" data-id="${esc(i.id)}">Remove</button>`
     ].filter(Boolean).join("");

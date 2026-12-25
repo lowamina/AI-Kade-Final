@@ -69,7 +69,7 @@ const fakes = {
     }), { FieldValue: { serverTimestamp: () => ({ toDate: () => new Date() }) } })
   },
   "firebase-functions/v2/https": { onRequest: (o, fn) => fn },
-  "firebase-functions/v2/firestore": { onDocumentCreated: (o, fn) => fn, onDocumentUpdated: (o, fn) => fn, onDocumentWritten: (o, fn) => fn },
+  "firebase-functions/v2/firestore": { onDocumentCreated: (o, fn) => fn, onDocumentUpdated: (o, fn) => fn },
   "firebase-functions/params": { defineSecret: () => ({ value: () => "K" }), defineString: (n, o) => ({ value: () => o.default }) },
   "firebase-functions/logger": { error() {}, warn() {} }
 };
@@ -129,31 +129,21 @@ const { photoQuery, findPhoto, findCandidates } = photos;
     f({ method: "POST", body, get: h => h === "Authorization" && auth ? `Bearer ${auth}` : "" }, res);
   });
 
-  console.log("New item gets a photo by itself");
-  db["shops/s1/items/rice"] = { name: "Samba Haal 5kg", nameSi: "සම්බා හාල්", price: 1250 };
-  await fn.onItemWritten(ev("shops/s1/items/rice", db["shops/s1/items/rice"]));
-  check("photo added", db["shops/s1/items/rice"].photo?.url === "https://upload.wikimedia.org/samba.jpg", JSON.stringify(db["shops/s1/items/rice"]));
-  check("marked as automatic", db["shops/s1/items/rice"].photoBy === "auto" && db["shops/s1/items/rice"].photoKey === "samba rice");
-  check("shared with other shops (cache)", db["photoCache/samba-rice"]?.photo?.url === "https://upload.wikimedia.org/samba.jpg");
-  const before = picks.length;
-  await fn.onItemWritten(ev("shops/s1/items/rice", db["shops/s1/items/rice"]));
-  check("saving the item again doesn't search again", picks.length === before);
-  db["shops/s2/items/haal"] = { name: "Samba haal" };
-  await fn.onItemWritten(ev("shops/s2/items/haal", db["shops/s2/items/haal"]));
-  check("another shop's same item: photo from cache, no Gemini call", db["shops/s2/items/haal"].photo?.url === "https://upload.wikimedia.org/samba.jpg" && picks.length === before);
-  db["shops/s1/items/own"] = { name: "Potatoes", photoBy: "owner", photo: { url: "data:image/jpeg;base64,xx", source: "owner" } };
-  await fn.onItemWritten(ev("shops/s1/items/own", db["shops/s1/items/own"]));
-  check("owner's own photo is never replaced", db["shops/s1/items/own"].photo.source === "owner");
-  db["shops/s1/items/leaves"] = { name: "Karapincha" };
-  await fn.onItemWritten(ev("shops/s1/items/leaves", db["shops/s1/items/leaves"]));
-  check("no match → letter tile stays (photo null)", db["shops/s1/items/leaves"].photo === null && db["shops/s1/items/leaves"].photoBy === "none");
-  await fn.onItemWritten(ev("shops/s1/items/gone", null));
-  check("deleted item → nothing happens", !db["shops/s1/items/gone"]);
+  console.log("Saving an item adds no photo by itself");
+  check("no automatic photo function any more", fn.onItemWritten === undefined);
 
   console.log("Owner buttons");
   check("not signed in → 401", (await call(fn.itemPhoto, { action: "all" })).code === 401);
-  let a = await call(fn.itemPhoto, { action: "another", itemId: "rice" }, "owner");
-  check("another photo → a different one", a.body.found === true && db["shops/s1/items/rice"].photo.url !== "https://upload.wikimedia.org/samba.jpg" || a.body.found === false, JSON.stringify(a.body));
+  db["shops/s1/items/rice"] = { name: "Samba Haal 5kg", nameSi: "සම්බා හාල්", price: 1250 };
+  let a = await call(fn.itemPhoto, { action: "find", itemId: "rice" }, "owner");
+  check("Find photo → rice grains, not the field", a.body.found === true && db["shops/s1/items/rice"].photo?.url === "https://upload.wikimedia.org/samba.jpg", JSON.stringify(a.body));
+  check("marked as found by AI kade", db["shops/s1/items/rice"].photoBy === "auto" && db["shops/s1/items/rice"].photo.credit.includes("Wikimedia"));
+  a = await call(fn.itemPhoto, { action: "another", itemId: "rice" }, "owner");
+  check("Another photo → never the same one again", a.body.found === false || db["shops/s1/items/rice"].photo.url !== "https://upload.wikimedia.org/samba.jpg", JSON.stringify(a.body));
+  db["shops/s1/items/own"] = { name: "Potatoes", photoBy: "owner", photo: { url: "data:image/jpeg;base64,xx", source: "owner" } };
+  db["shops/s1/items/leaves"] = { name: "Karapincha" };
+  a = await call(fn.itemPhoto, { action: "find", itemId: "leaves" }, "owner");
+  check("no match → says so, item unchanged", a.body.found === false && !db["shops/s1/items/leaves"].photo);
   db["shops/s1/items/ala"] = { name: "Ala" };
   db["shops/s1/items/milk"] = { name: "Kiri Piti 400g" };
   a = await call(fn.itemPhoto, { action: "all" }, "owner");
