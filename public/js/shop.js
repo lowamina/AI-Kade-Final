@@ -75,7 +75,7 @@ function showHome() {
 
   // live shops + live items of every shop
   onSnapshot(collection(db, "shops"), snap => {
-    shops = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    shops = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(s => s.hidden !== true);
     renderChips();
     render();
   }, err => showError("Could not load shops: " + err.message));
@@ -274,6 +274,10 @@ function showShop(id) {
 
   onSnapshot(doc(db, "shops", id), snap => {
     if (!snap.exists()) return showError("This shop does not exist.");
+    if (snap.data().hidden === true) {
+      $("shopView").classList.add("d-none");
+      return showError("This shop is not available right now.");
+    }
     shop = snap.data();
     $("shopName").textContent = shop.name;
     document.title = `${shop.name} – AI kade`;

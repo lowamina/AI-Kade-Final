@@ -70,6 +70,7 @@
         <span class="flex-grow-1"><b>Install AI kade</b><small id="installText"></small></span>
         <button id="installBtn" type="button" class="btn btn-success btn-sm d-none">Install</button>
       </div>
+      <div id="todayStats" class="today-stats" aria-label="Today"></div>
       <div id="orderFilters" class="chips" role="group" aria-label="Show orders"></div>
       <div id="ordersList" class="d-flex flex-column gap-3"></div>
       <p id="ordersEmpty" class="empty-box mt-2 d-none"></p>
@@ -227,6 +228,11 @@
             <label class="form-label small mb-1" for="pfHours">Opening hours (optional)</label>
             <input id="pfHours" class="form-control" maxlength="80" placeholder="e.g. 6 AM – 10 PM, every day">
           </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label small mb-1" for="pfOrderEmail">Email for new orders (optional)</label>
+            <input id="pfOrderEmail" class="form-control" type="email" inputmode="email" maxlength="120" placeholder="e.g. namalkade@gmail.com">
+            <small class="text-secondary">You get an email for every new order. Customers' replies come here too.</small>
+          </div>
           <div class="col-12 col-sm-6 d-flex align-items-end">
             <div class="form-check form-switch switch-lg mb-2">
               <input class="form-check-input" type="checkbox" role="switch" id="pfDelivery">
@@ -247,6 +253,25 @@
         <p id="pfMsg" class="small mt-3 mb-0 d-none" role="status"></p>
         <button id="pfSave" class="btn btn-success mt-3">Save profile</button>
       </form>
+
+      <!-- Show / hide / delete the shop -->
+      <section class="danger-zone mt-4" aria-labelledby="dzTitle">
+        <h2 id="dzTitle" class="h6 fw-bold mb-3">Your shop on AI kade</h2>
+        <div class="form-check form-switch switch-lg">
+          <input class="form-check-input" type="checkbox" role="switch" id="pfVisible" checked>
+          <label class="form-check-label" for="pfVisible"><b>Show my shop to customers</b><br>
+            <small id="pfVisibleNote" class="text-secondary">Customers can find your shop and order.</small></label>
+        </div>
+        <hr>
+        <b class="text-danger">Delete my shop</b>
+        <p class="small text-secondary mb-2">Deletes your shop, all items, the naya pota, all orders and alert phones. This can't be undone.</p>
+        <label class="form-label small mb-1" for="delConfirm">To confirm, type your shop name: <b id="delName"></b></label>
+        <div class="d-flex gap-2 flex-wrap">
+          <input id="delConfirm" class="form-control flex-grow-1" style="max-width: 320px" autocomplete="off">
+          <button id="delBtn" type="button" class="btn btn-danger" disabled>Delete shop</button>
+        </div>
+        <p id="delMsg" class="small text-danger mt-2 mb-0 d-none" role="alert"></p>
+      </section>
     </div>
   </section>
 

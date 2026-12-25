@@ -11,7 +11,7 @@
 
 const MAX_LINES = 30;
 const MAX_QTY = 99;
-const STATUSES = ["new", "accepted", "ready", "done", "cancelled"];
+const STATUSES = ["awaiting_payment", "new", "accepted", "ready", "done", "cancelled"];
 
 const text = (v, max) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ").slice(0, max) : "");
 
@@ -34,7 +34,7 @@ function orderCode(random = Math.random) {
 // shop: shop document data. items: [{ itemId, name, nameSi, unit, price, qty, inStock }]
 function checkOrder(body, shop, items) {
   const b = body || {};
-  if (!shop) return { error: "This shop does not exist." };
+  if (!shop || shop.hidden === true) return { error: "This shop is not available right now." };
   if (shop.open === false) return { error: "This shop is closed right now. Please try again when it opens." };
 
   const name = text(b.name, 60);
@@ -48,8 +48,13 @@ function checkOrder(body, shop, items) {
   const address = how === "delivery" ? text(b.address, 200) : "";
   if (how === "delivery" && address.length < 5) return { error: "Please enter your delivery address." };
 
-  const payment = b.payment === "cod" ? "cod" : "";
+  const payment = b.payment === "cod" ? "cod" : b.payment === "payhere" ? "payhere" : "";
   if (!payment) return { error: "Choose how you will pay." };
+
+  // Email: optional for cash, needed for online payment (PayHere sends the receipt there)
+  const email = text(b.email, 120).toLowerCase();
+  if (email && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(email)) return { error: "That email doesn't look right. Check it, or leave it empty." };
+  if (payment === "payhere" && !email) return { error: "Please enter your email for online payment." };
 
   const note = text(b.note, 200);
 
@@ -85,10 +90,12 @@ function checkOrder(body, shop, items) {
   return {
     order: {
       code: orderCode(),
-      customer: { name, phone, note },
+      customer: { name, phone, note, email },
       how, address, payment,
       lines, total,
-      status: "new",
+      // Online orders wait for PayHere first; the owner sees them only once paid
+      status: payment === "payhere" ? "awaiting_payment" : "new",
+      paid: false,
       stockTaken: false
     }
   };
@@ -103,6 +110,7 @@ function receipt(orderId, order, shop) {
     customer: { name: order.customer?.name || "" },
     how: order.how, address: order.address || "", payment: order.payment,
     paid: order.paid === true,
+    paymentStatus: order.paymentStatus || "",
     lines: (order.lines || []).map(l => ({ name: l.name, nameSi: l.nameSi, unit: l.unit, price: l.price, qty: l.qty, total: l.total })),
     total: order.total,
     createdAt: order.createdAt?.toDate ? order.createdAt.toDate().toISOString() : null,

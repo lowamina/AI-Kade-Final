@@ -25,7 +25,7 @@
 // =====================================================
 
 const { onRequest } = require("firebase-functions/v2/https");
-const { onDocumentCreated } = require("firebase-functions/v2/firestore");
+const { onDocumentCreated, onDocumentUpdated } = require("firebase-functions/v2/firestore");
 const { defineSecret, defineString } = require("firebase-functions/params");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
@@ -33,11 +33,26 @@ const { AGENT_INSTRUCTIONS, AGENT_SCHEMA, ASK_INSTRUCTIONS, ASK_SCHEMA } = requi
 const { quickUnderstand, quickAsk, quickOpenClose, slug } = require("./quick");
 const { checkOrder, receipt } = require("./orders");
 const { orderAlert, sendAlert } = require("./notify");
+const { checkoutFields, checkNotify } = require("./payhere");
+const mail = require("./mail");
 
 admin.initializeApp();
 const db = admin.firestore();
 
 const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
+
+// PayHere (online payment). The secret is set with:
+//   firebase functions:secrets:set PAYHERE_MERCHANT_SECRET
+const PAYHERE_MERCHANT_SECRET = defineSecret("PAYHERE_MERCHANT_SECRET");
+const PAYHERE_MERCHANT_ID = defineString("PAYHERE_MERCHANT_ID", { default: "1239776" });
+const PAYHERE_SANDBOX = defineString("PAYHERE_SANDBOX", { default: "true" });     // "false" = real money
+const SITE_URL = defineString("SITE_URL", { default: "https://ai-kade.web.app" });
+
+// Emails through the app's Gmail. GMAIL_USER goes in functions/.env,
+// the App Password is set with:  firebase functions:secrets:set GMAIL_APP_PASSWORD
+// (type "none" there until the Gmail is ready; emails are then skipped)
+const GMAIL_USER = defineString("GMAIL_USER", { default: "" });
+const GMAIL_APP_PASSWORD = defineSecret("GMAIL_APP_PASSWORD");
 const GEMINI_MODEL = defineString("GEMINI_MODEL", { default: "gemini-3-flash-preview" });
 // How much the model "thinks" first: minimal (fastest) or low. Some models only accept low.
 const GEMINI_THINKING = defineString("GEMINI_THINKING", { default: "minimal" });
@@ -408,7 +423,7 @@ function tooManyOrders(ip, max = 6, minutes = 10) {
 const validShopId = id => typeof id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(id);
 
 exports.placeOrder = onRequest(
-  { memory: "256MiB", timeoutSeconds: 60, cors: true },
+  { secrets: [PAYHERE_MERCHANT_SECRET], memory: "256MiB", timeoutSeconds: 60, cors: true },
   async (req, res) => {
     if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
     const body = req.body || {};
@@ -419,16 +434,93 @@ exports.placeOrder = onRequest(
     try {
       const shopSnap = await db.doc(`shops/${body.shopId}`).get();
       if (!shopSnap.exists) return res.status(404).json({ error: "This shop does not exist." });
+      const shop = shopSnap.data();
       const items = await loadItems(body.shopId);
-      const result = checkOrder(body, shopSnap.data(), items);
+      const result = checkOrder(body, shop, items);
       if (result.error) return res.status(400).json({ error: result.error });
 
       const now = admin.firestore.FieldValue.serverTimestamp();
-      const ref = await db.collection(`shops/${body.shopId}/orders`).add({ ...result.order, createdAt: now, updatedAt: now });
-      return res.json({ orderId: ref.id, code: result.order.code, total: result.order.total });
+      const ref = db.collection(`shops/${body.shopId}/orders`).doc();
+      const order = { ...result.order, createdAt: now, updatedAt: now };
+      if (order.payment === "payhere") {
+        // PayHere only sends back the order id, so remember which shop it belongs to
+        await db.doc(`payments/${ref.id}`).set({ shopId: body.shopId, createdAt: now });
+      }
+      await ref.set(order);
+
+      const answer = { orderId: ref.id, code: order.code, total: order.total };
+      if (order.payment === "payhere") answer.payhere = checkoutFields(ref.id, body.shopId, order, shop, payhereConfig());
+      return res.json(answer);
     } catch (err) {
       logger.error("placeOrder failed", err);
       return res.status(500).json({ error: "Could not place the order. Please try again." });
+    }
+  }
+);
+
+function payhereConfig() {
+  return {
+    merchantId: PAYHERE_MERCHANT_ID.value(),
+    secret: PAYHERE_MERCHANT_SECRET.value(),
+    sandbox: PAYHERE_SANDBOX.value() !== "false",
+    siteUrl: SITE_URL.value().replace(/\/$/, ""),
+    notifyUrl: `https://us-central1-${process.env.GCLOUD_PROJECT || "ai-kade"}.cloudfunctions.net/payhereNotify`
+  };
+}
+
+// ---------- payOrder : try paying an online order again ----------
+exports.payOrder = onRequest(
+  { secrets: [PAYHERE_MERCHANT_SECRET], memory: "256MiB", timeoutSeconds: 30, cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
+    const { shopId, orderId } = req.body || {};
+    if (!validShopId(shopId) || typeof orderId !== "string" || !/^[A-Za-z0-9]{15,40}$/.test(orderId)) {
+      return res.status(400).json({ error: "This order link is not valid." });
+    }
+    try {
+      const [orderSnap, shopSnap] = await Promise.all([db.doc(`shops/${shopId}/orders/${orderId}`).get(), db.doc(`shops/${shopId}`).get()]);
+      if (!orderSnap.exists) return res.status(404).json({ error: "Order not found." });
+      const order = orderSnap.data();
+      if (order.payment !== "payhere" || order.status !== "awaiting_payment") return res.status(400).json({ error: "This order doesn't need payment." });
+      return res.json({ payhere: checkoutFields(orderId, shopId, order, shopSnap.data() || {}, payhereConfig()) });
+    } catch (err) {
+      logger.error("payOrder failed", err);
+      return res.status(500).json({ error: "Could not start the payment. Please try again." });
+    }
+  }
+);
+
+// ---------- payhereNotify : PayHere tells us the payment result ----------
+// Server to server. Only a correct md5sig with status 2 marks the order paid.
+exports.payhereNotify = onRequest(
+  { secrets: [PAYHERE_MERCHANT_SECRET], memory: "256MiB", timeoutSeconds: 30 },
+  async (req, res) => {
+    if (req.method !== "POST") return res.status(405).send("POST only");
+    const b = req.body || {};
+    try {
+      if (typeof b.order_id !== "string" || !/^[A-Za-z0-9]{15,40}$/.test(b.order_id)) return res.status(400).send("bad order");
+      const link = await db.doc(`payments/${b.order_id}`).get();
+      if (!link.exists) return res.status(404).send("unknown order");
+      const ref = db.doc(`shops/${link.data().shopId}/orders/${b.order_id}`);
+      const snap = await ref.get();
+      const check = checkNotify(b, snap.exists ? snap.data() : null, payhereConfig());
+      if (!check.ok) {
+        logger.warn("PayHere notify refused", { why: check.why, orderId: b.order_id });
+        return res.status(400).send(check.why);
+      }
+      const order = snap.data();
+      const now = admin.firestore.FieldValue.serverTimestamp();
+      if (check.result === "paid") {
+        if (order.status === "awaiting_payment") {
+          await ref.update({ paid: true, status: "new", paymentStatus: "paid", paymentId: check.paymentId, paymentMethod: check.method, paidAt: now, updatedAt: now });
+        }
+      } else if (order.status === "awaiting_payment") {
+        await ref.update({ paymentStatus: check.result, updatedAt: now });
+      }
+      return res.status(200).send("ok");
+    } catch (err) {
+      logger.error("payhereNotify failed", err);
+      return res.status(500).send("error");
     }
   }
 );
@@ -473,15 +565,76 @@ exports.alertOwner = alertOwner;
 // Firestore triggers must run in the same place as the database (asia-south1, Mumbai)
 const FIRESTORE_REGION = "asia-south1";
 
+const links = (shopId, orderId) => {
+  const site = SITE_URL.value().replace(/\/$/, "");
+  return { owner: `${site}/owner.html#orders`, receipt: `${site}/order.html?shop=${encodeURIComponent(shopId)}&order=${encodeURIComponent(orderId)}` };
+};
+const mailConfig = () => ({ user: GMAIL_USER.value(), pass: GMAIL_APP_PASSWORD.value() });
+
+// New order the owner should act on: phone alert + email to owner + receipt to customer
+async function announceOrder(shopId, orderId, order) {
+  const shop = (await db.doc(`shops/${shopId}`).get()).data() || {};
+  const l = links(shopId, orderId);
+  const jobs = [
+    alertOwner(shopId, orderId, order),
+    mail.sendMail(mailConfig(), shop.orderEmail, mail.ownerNewOrder(order, shop, l), order.customer?.email),
+    mail.sendMail(mailConfig(), order.customer?.email, mail.customerReceipt(order, shop, l), shop.orderEmail)
+  ];
+  const results = await Promise.allSettled(jobs);
+  results.forEach(r => r.status === "rejected" && logger.error("order message failed", r.reason));
+}
+exports.announceOrder = announceOrder;
+
 exports.onNewOrder = onDocumentCreated(
-  { document: "shops/{shopId}/orders/{orderId}", region: FIRESTORE_REGION, memory: "256MiB" },
+  { document: "shops/{shopId}/orders/{orderId}", region: FIRESTORE_REGION, memory: "256MiB", secrets: [GMAIL_APP_PASSWORD] },
   async event => {
     const order = event.data?.data();
-    if (!order || order.status !== "new") return;
+    if (!order || order.status !== "new") return;      // online orders wait for payment
+    await announceOrder(event.params.shopId, event.params.orderId, order);
+  }
+);
+
+// Paid online → announce. Accepted / ready / cancelled → email the customer.
+exports.onOrderUpdated = onDocumentUpdated(
+  { document: "shops/{shopId}/orders/{orderId}", region: FIRESTORE_REGION, memory: "256MiB", secrets: [GMAIL_APP_PASSWORD] },
+  async event => {
+    const before = event.data?.before?.data();
+    const after = event.data?.after?.data();
+    if (!before || !after || before.status === after.status) return;
+    const { shopId, orderId } = event.params;
+    if (before.status === "awaiting_payment" && after.status === "new") return announceOrder(shopId, orderId, after);
+    if (!["accepted", "ready", "cancelled"].includes(after.status)) return;
     try {
-      await alertOwner(event.params.shopId, event.params.orderId, order);
+      const shop = (await db.doc(`shops/${shopId}`).get()).data() || {};
+      await mail.sendMail(mailConfig(), after.customer?.email, mail.customerStatus(after, shop, links(shopId, orderId)), shop.orderEmail);
     } catch (err) {
-      logger.error("order alert failed", err);
+      logger.error("status email failed", err);
+    }
+  }
+);
+
+// ---------- deleteShop : the owner removes their shop for good ----------
+// The owner must type the shop name. Deletes the shop and everything under it.
+exports.deleteShop = onRequest(
+  { memory: "256MiB", timeoutSeconds: 120, cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
+    const uid = await getUidFromRequest(req);
+    if (!uid) return res.status(401).json({ error: "Please sign in again." });
+    try {
+      const ref = db.doc(`shops/${uid}`);
+      const snap = await ref.get();
+      if (!snap.exists) return res.status(404).json({ error: "You have no shop to delete." });
+      const name = String(snap.data().name || "").trim().toLowerCase();
+      const typed = String((req.body || {}).confirm || "").trim().toLowerCase();
+      if (!typed || typed !== name) return res.status(400).json({ error: "The shop name you typed doesn't match." });
+      await db.recursiveDelete(ref);                       // shop + items, naya, orders, devices, demandLog
+      const pays = await db.collection("payments").where("shopId", "==", uid).get();
+      await Promise.all(pays.docs.map(d => d.ref.delete()));
+      return res.json({ deleted: true });
+    } catch (err) {
+      logger.error("deleteShop failed", err);
+      return res.status(500).json({ error: "Could not delete the shop. Please try again." });
     }
   }
 );

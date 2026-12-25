@@ -55,12 +55,25 @@ export function initOrders(uid, getItems) {
     $("orderFilters").innerHTML = [["new", "New"], ["preparing", "Preparing"], ["done", "Done"]].map(([k, label]) =>
       `<button type="button" class="chip ${k === filter ? "active" : ""}" data-filter="${k}" aria-pressed="${k === filter}">${label}${counts[k] ? ` · ${counts[k]}` : ""}</button>`).join("");
 
+    renderToday();
     const shown = orders.filter(FILTERS[filter]);
     empty.classList.toggle("d-none", shown.length > 0);
     empty.textContent = filter === "new"
       ? "No new orders. Share your shop link so customers can order."
       : filter === "preparing" ? "Nothing being prepared." : "No finished orders yet.";
     list.innerHTML = shown.map(card).join("");
+  }
+
+  // Today: orders, sales, cash vs online (unpaid online and cancelled don't count)
+  function renderToday() {
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const today = orders.filter(o => time(o) >= start.getTime() && !["cancelled", "awaiting_payment"].includes(o.status));
+    const sales = today.reduce((s, o) => s + (Number(o.total) || 0), 0);
+    const online = today.filter(o => o.paid).length;
+    $("todayStats").innerHTML = `
+      <div><small>Orders today</small><b>${today.length}</b></div>
+      <div><small>Sales today</small><b>${rs(sales)}</b></div>
+      <div><small>Cash · Online</small><b>${today.length - online} · ${online}</b></div>`;
   }
 
   function card(o) {
@@ -75,7 +88,7 @@ export function initOrders(uid, getItems) {
     <article class="order-card s-${esc(o.status)}" data-id="${esc(o.id)}">
       <div class="order-top">
         <b class="order-code-sm">#${esc(o.code)}</b>
-        <span class="pay-tag">${o.how === "delivery" ? "Cash on delivery" : "Pay at shop"}</span>
+        <span class="pay-tag ${o.paid ? "paid" : ""}">${o.paid ? "Paid online" : o.how === "delivery" ? "Cash on delivery" : "Pay at shop"}</span>
         <span class="status-pill s-${esc(o.status)}">${statusLabel}</span>
         <small class="ms-auto text-secondary">${esc(ago(o))}</small>
       </div>
@@ -98,7 +111,7 @@ export function initOrders(uid, getItems) {
     const o = orders.find(x => x.id === btn.closest("[data-id]").dataset.id);
     if (!o) return;
     const to = btn.dataset.to;
-    if (to === "cancelled" && !confirm(`Cancel order #${o.code} for ${o.customer?.name || "this customer"}?`)) return;
+    if (to === "cancelled" && !confirm(`Cancel order #${o.code} for ${o.customer?.name || "this customer"}?${o.paid ? "\n\nThis order was paid online. Refund it from your PayHere account." : ""}`)) return;
     btn.disabled = true;
     try {
       await moveOrder(uid, o, to, getItems());

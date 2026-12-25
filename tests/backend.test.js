@@ -26,7 +26,7 @@ const fakeModules = {
     defineSecret: () => ({ value: () => "TEST_KEY" }),
     defineString: (n, o) => ({ value: () => o.default })
   },
-  "firebase-functions/logger": { error() {} }
+  "firebase-functions/logger": { error() {}, warn() {} }
 };
 const realLoad = Module._load;
 Module._load = (request, parent, isMain) => fakeModules[request] || realLoad(request, parent, isMain);

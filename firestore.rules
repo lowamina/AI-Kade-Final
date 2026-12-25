@@ -45,7 +45,10 @@ service cloud.firestore {
           && optPhoto(d, "photo", 80000) && optPhoto(d, "banner", 300000)
           && optText(d, "type", 30)
           && (!("delivery" in d) || d.delivery is bool)
-          && (!("open" in d) || d.open is bool);
+          && (!("open" in d) || d.open is bool)
+          && (!("hidden" in d) || d.hidden is bool)
+          && (!("orderEmail" in d) || (d.orderEmail is string && d.orderEmail.size() <= 120
+                && (d.orderEmail == "" || d.orderEmail.matches("^[^\\s@]+@[^\\s@]+\\.[a-zA-Z]{2,}$"))));
     }
 
     match /shops/{shopId} {

@@ -13,10 +13,11 @@ const fakeAdmin = {
   initializeApp() {},
   auth: () => ({ verifyIdToken: async () => { throw new Error("bad"); } }),
   firestore: Object.assign(() => ({
-    doc: p => ({ get: async () => ({ exists: !!db[p], data: () => db[p] }) }),
+    doc: p => ({ get: async () => ({ exists: !!db[p], data: () => db[p] }), set: async v => { db[p] = v; } }),
     collection: p => ({
       get: async () => ({ docs: Object.keys(db).filter(k => k.startsWith(p + "/") && k.split("/").length === p.split("/").length + 1).map(k => ({ id: k.split("/").pop(), data: () => db[k] })) }),
-      add: async v => { const id = "Ord" + String(++nextId).padStart(17, "x"); db[`${p}/${id}`] = v; return { id }; }
+      add: async v => { const id = "Ord" + String(++nextId).padStart(17, "x"); db[`${p}/${id}`] = v; return { id }; },
+      doc: () => { const id = "Ord" + String(++nextId).padStart(17, "x"); return { id, set: async v => { db[`${p}/${id}`] = v; } }; }
     })
   }), { FieldValue: { serverTimestamp: () => ({ toDate: () => new Date("2026-12-23T10:00:00Z") }) } })
 };
@@ -25,7 +26,7 @@ const fakes = {
   "firebase-functions/v2/https": { onRequest: (opts, fn) => fn },
   "firebase-functions/v2/firestore": { onDocumentCreated: (opts, fn) => fn, onDocumentUpdated: (opts, fn) => fn },
   "firebase-functions/params": { defineSecret: () => ({ value: () => "K" }), defineString: (n, o) => ({ value: () => o.default }) },
-  "firebase-functions/logger": { error() {} }
+  "firebase-functions/logger": { error() {}, warn() {} }
 };
 const realLoad = Module._load;
 Module._load = (r, p, m) => fakes[r] || realLoad(r, p, m);
@@ -75,7 +76,10 @@ const good = { name: " Kasun ", phone: "077 123 4567", how: "pickup", payment: "
   check("delivery with address ok", !!checkOrder({ ...good, how: "delivery", address: "12, Temple Rd, Malabe" }, shop, items).order);
   check("delivery refused if the shop doesn't deliver", /doesn't deliver/.test(checkOrder({ ...good, how: "delivery", address: "12, Temple Rd" }, { ...shop, delivery: false }, items).error));
   check("closed shop refused", /closed/.test(checkOrder(good, { ...shop, open: false }, items).error));
-  check("online payment not yet accepted", !!checkOrder({ ...good, payment: "payhere" }, shop, items).error);
+  check("online payment needs an email", /email/.test(checkOrder({ ...good, payment: "payhere" }, shop, items).error));
+  check("online payment waits for PayHere", checkOrder({ ...good, payment: "payhere", email: "k@x.lk" }, shop, items).order?.status === "awaiting_payment");
+  check("bad email refused", /email/.test(checkOrder({ ...good, email: "kasun@" }, shop, items).error));
+  check("hidden shop refused", /not available/.test(checkOrder(good, { ...shop, hidden: true }, items).error));
   check("phone +94 → 0", cleanPhone("+94 77 123 4567") === "0771234567");
   check("code has no 0, O, 1, I", !/[0O1I]/.test(Array.from({ length: 200 }, () => orderCode()).join("")));
 

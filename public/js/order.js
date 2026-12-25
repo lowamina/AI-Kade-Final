@@ -11,6 +11,8 @@ const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const shopId = params.get("shop") || "";
 const orderId = params.get("order") || "";
+const backFromPayHere = params.get("paid") ? "paid" : params.get("cancelled") ? "cancelled" : "";
+const startedAt = Date.now();
 
 const STEPS = [
   ["new", "Sent"], ["accepted", "Accepted"], ["ready", "Ready"], ["done", "Done"]
@@ -25,7 +27,7 @@ const STATUS_TEXT = {
 
 let order = null, timer = null;
 
-if (params.get("new")) {
+if (params.get("new") || backFromPayHere === "paid") {
   $("placedBanner").classList.remove("d-none");
   history.replaceState(null, "", location.pathname + `?shop=${encodeURIComponent(shopId)}&order=${encodeURIComponent(orderId)}`);
 }
@@ -40,9 +42,11 @@ async function load() {
     if (!order) { $("loadError").textContent = err.message; $("loadError").classList.remove("d-none"); }
   } finally {
     $("loading").classList.add("d-none");
-    // Check again every 15 seconds until the order is finished
+    // Check again until the order is finished. Just back from PayHere: check
+    // every 3 seconds for a while, PayHere tells our server within seconds.
     clearTimeout(timer);
-    if (!order || !["done", "cancelled"].includes(order.status)) timer = setTimeout(load, 15000);
+    const confirming = order?.status === "awaiting_payment" && backFromPayHere === "paid" && Date.now() - startedAt < 120000;
+    if (!order || !["done", "cancelled"].includes(order.status)) timer = setTimeout(load, confirming ? 3000 : 15000);
   }
 }
 
@@ -53,8 +57,9 @@ function render() {
   $("rCode").textContent = `#${o.code}`;
 
   const cancelled = o.status === "cancelled";
+  renderPayment(o);
   const at = STEPS.findIndex(s => s[0] === o.status);
-  $("rStatus").textContent = cancelled ? "Cancelled" : STEPS[at]?.[1] || "Sent";
+  $("rStatus").textContent = cancelled ? "Cancelled" : o.status === "awaiting_payment" ? "Not paid yet" : STEPS[at]?.[1] || "Sent";
   $("rStatus").className = `status-pill s-${o.status}`;
   $("rSteps").classList.toggle("d-none", cancelled);
   $("rSteps").innerHTML = STEPS.map(([key, label], i) =>
@@ -76,17 +81,68 @@ function render() {
   $("rMeta").innerHTML = [
     `<span>For</span><b>${esc(o.customer.name)}</b>`,
     `<span>${o.how === "delivery" ? "Delivery to" : "Pickup"}</span><b>${o.how === "delivery" ? esc(o.address) : "At the shop"}</b>`,
-    `<span>Payment</span><b>${o.how === "delivery" ? "Cash on delivery" : "Pay at the shop"}</b>`,
+    `<span>Payment</span><b>${esc(payLabel(o))}</b>`,
     when && `<span>Placed</span><b>${esc(when)}</b>`
   ].filter(Boolean).map(x => `<div>${x}</div>`).join("");
 
   const wa = whatsappLink(o.shop.whatsapp || o.shop.phone);
-  $("waShop").classList.toggle("d-none", !wa);
+  $("waShop").classList.toggle("d-none", !wa || o.status === "awaiting_payment");
   if (wa) $("waShop").href = `${wa}?text=${encodeURIComponent(receiptText())}`;
   const call = telLink(o.shop.phone);
   $("callShop").classList.toggle("d-none", !call);
   if (call) $("callShop").href = call;
 }
+
+function payLabel(o) {
+  if (o.paid) return "Paid online ✓ (PayHere)";
+  if (o.payment === "payhere") return "Online payment (not paid yet)";
+  return o.how === "delivery" ? "Cash on delivery" : "Pay at the shop";
+}
+
+// Online order that isn't paid yet: confirming, or "pay now"
+function renderPayment(o) {
+  const box = $("payBox");
+  const waiting = o.status === "awaiting_payment";
+  const show = waiting || (o.paid && backFromPayHere === "paid");
+  box.className = `pay-box${o.paid ? " is-paid" : ""}${show ? "" : " d-none"}`;
+  const stopped = ["cancelled", "failed"].includes(o.paymentStatus) || backFromPayHere === "cancelled";
+  const stillChecking = waiting && backFromPayHere === "paid" && !stopped && Date.now() - startedAt < 120000;
+  if (o.paid) {
+    $("payTitle").textContent = "Payment received ✓";
+    $("payText").textContent = "PayHere confirmed your payment. The shop got your order.";
+  } else if (stillChecking) {
+    $("payTitle").textContent = "Confirming your payment…";
+    $("payText").textContent = "PayHere is telling the shop. This takes a few seconds.";
+  } else {
+    $("payTitle").textContent = stopped ? "Payment not finished" : "Waiting for payment";
+    $("payText").textContent = "The shop gets your order after you pay. You can try again now.";
+  }
+  $("payNow").classList.toggle("d-none", o.paid || stillChecking);
+  $("payNow").textContent = `Pay ${rs(o.total)} now`;
+}
+
+$("payNow").addEventListener("click", async () => {
+  const btn = $("payNow");
+  btn.disabled = true;
+  btn.textContent = "Opening PayHere…";
+  $("payError").classList.add("d-none");
+  try {
+    const { payhere } = await callApi("payOrder", { shopId, orderId });
+    const f = document.createElement("form");
+    f.method = "POST"; f.action = payhere.url;
+    for (const [name, value] of Object.entries(payhere.fields)) {
+      const i = document.createElement("input");
+      i.type = "hidden"; i.name = name; i.value = value; f.appendChild(i);
+    }
+    document.body.appendChild(f);
+    f.submit();
+  } catch (err) {
+    btn.disabled = false;
+    btn.textContent = `Pay ${rs(order.total)} now`;
+    $("payError").textContent = err.message;
+    $("payError").classList.remove("d-none");
+  }
+});
 
 function receiptText() {
   const o = order;
@@ -94,7 +150,7 @@ function receiptText() {
     `AI kade order #${o.code} – ${o.shop.name}`,
     ...o.lines.map(l => `${l.qty} × ${l.name || l.nameSi}${l.unit ? ` (${l.unit})` : ""} – ${rs(l.total)}`),
     `Total: ${rs(o.total)}`,
-    `${o.how === "delivery" ? `Delivery to: ${o.address}` : "Pickup at the shop"} · ${o.how === "delivery" ? "Cash on delivery" : "Pay at the shop"}`,
+    `${o.how === "delivery" ? `Delivery to: ${o.address}` : "Pickup at the shop"} · ${payLabel(o)}`,
     `Name: ${o.customer.name}`,
     `Receipt: ${location.href}`
   ].join("\n");

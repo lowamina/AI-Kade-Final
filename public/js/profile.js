@@ -4,7 +4,7 @@
 // Saved on shops/{uid}; customers see it on shop.html.
 // Photos are made small in the browser and stored in the shop document.
 // =====================================================
-import { db, doc, onSnapshot, setDoc, serverTimestamp, esc } from "./firebase.js";
+import { db, auth, doc, onSnapshot, setDoc, serverTimestamp, esc, callApi, signOut } from "./firebase.js";
 import { mapsInfo, cleanPhone } from "./shopinfo.js";
 
 const PHOTO = { w: 320, h: 320, maxChars: 80000 };     // about 60 KB
@@ -28,13 +28,27 @@ export function initProfile(uid, onName = () => {}) {
     msg.classList.toggle("d-none", !text);
   };
 
+  let shopName = "";
+  const delInput = $("delConfirm"), delBtn = $("delBtn"), delMsg = $("delMsg");
+  function checkDelete() {
+    delBtn.disabled = !shopName || delInput.value.trim().toLowerCase() !== shopName.trim().toLowerCase();
+  }
+
   // ---------- fill the form from Firestore ----------
   onSnapshot(doc(db, "shops", uid), snap => {
     const s = snap.data() || {};
     onName(s.name || "");
+    $("pfVisible").checked = s.hidden !== true;
+    $("pfVisibleNote").textContent = s.hidden === true
+      ? "Hidden. Customers can't see or order from your shop. Your data is kept."
+      : "Customers can find your shop and order.";
+    shopName = s.name || "";
+    $("delName").textContent = shopName;
+    checkDelete();
     if (editing && loaded) return;            // don't overwrite what the owner is typing
     for (const [key, input] of Object.entries(fields)) input.value = s[key] || "";
     $("pfDelivery").checked = s.delivery === true;
+    $("pfOrderEmail").value = s.orderEmail || "";
     photo = s.photo || ""; banner = s.banner || "";
     lat = typeof s.lat === "number" ? s.lat : null;
     lng = typeof s.lng === "number" ? s.lng : null;
@@ -103,6 +117,43 @@ export function initProfile(uid, onName = () => {}) {
     }, { enableHighAccuracy: true, timeout: 15000 });
   });
 
+  // ---------- show / hide the shop (saved straight away) ----------
+  $("pfVisible").addEventListener("change", async e => {
+    const visible = e.target.checked;
+    if (!visible && !confirm("Hide your shop? Customers won't see it or be able to order until you show it again.")) {
+      e.target.checked = true;
+      return;
+    }
+    e.target.disabled = true;
+    try {
+      await setDoc(doc(db, "shops", uid), { hidden: !visible }, { merge: true });
+    } catch (err) {
+      e.target.checked = !visible;
+      alert("Could not change: " + err.message);
+    } finally {
+      e.target.disabled = false;
+    }
+  });
+
+  // ---------- delete the shop (the server deletes everything) ----------
+  delInput.addEventListener("input", checkDelete);
+  delBtn.addEventListener("click", async () => {
+    if (!confirm(`Delete "${shopName}" and everything in it? This can't be undone.`)) return;
+    delBtn.disabled = true;
+    delBtn.textContent = "Deleting…";
+    delMsg.classList.add("d-none");
+    try {
+      await callApi("deleteShop", { confirm: delInput.value.trim() }, { withAuth: true });
+      await signOut(auth);
+      location.href = "login.html?deleted=1";
+    } catch (err) {
+      delBtn.textContent = "Delete shop";
+      checkDelete();
+      delMsg.textContent = err.message;
+      delMsg.classList.remove("d-none");
+    }
+  });
+
   // ---------- save ----------
   form.addEventListener("submit", async e => {
     e.preventDefault();
@@ -111,6 +162,8 @@ export function initProfile(uid, onName = () => {}) {
     const phone = cleanPhone(v.phone), whatsapp = cleanPhone(v.whatsapp);
     if (v.phone && !phone) return show("Check the phone number (digits only, e.g. 0771234567).", false);
     if (v.whatsapp && !whatsapp) return show("Check the WhatsApp number (digits only).", false);
+    const orderEmail = $("pfOrderEmail").value.trim().toLowerCase();
+    if (orderEmail && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(orderEmail)) return show("Check the order email address.", false);
     const maps = mapsInfo(v.mapsUrl, lat, lng);
     if (v.mapsUrl && !maps.ok) return show("That doesn't look like a Google Maps link.", false);
 
@@ -120,6 +173,7 @@ export function initProfile(uid, onName = () => {}) {
         name: v.name, area: v.area, type: v.type, description: v.description, hours: v.hours,
         phone, whatsapp,
         delivery: $("pfDelivery").checked,
+        orderEmail,
         mapsUrl: v.mapsUrl ? maps.link : "",
         lat: maps.lat ?? null, lng: maps.lng ?? null,
         photo, banner,

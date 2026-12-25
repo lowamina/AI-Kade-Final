@@ -38,6 +38,15 @@
         <span><b>Order placed</b><small>The shop will confirm it soon. Keep this page to check the status.</small></span>
       </section>
 
+      <section id="payBox" class="pay-box d-none" role="status">
+        <b id="payTitle"></b>
+        <small id="payText"></small>
+        <div class="d-flex gap-2 mt-2 flex-wrap">
+          <button id="payNow" type="button" class="btn btn-success d-none">Pay now</button>
+        </div>
+        <small id="payError" class="text-danger d-none" role="alert"></small>
+      </section>
+
       <section class="card card-body">
         <div class="d-flex justify-content-between align-items-start gap-2">
           <div>

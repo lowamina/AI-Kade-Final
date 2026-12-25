@@ -355,6 +355,22 @@ body.has-cart main { padding-bottom: 96px !important; }
 .alerts-card.is-on { background: #eef7f1; border-color: #b9d6c4; }
 .alerts-card .btn-sm { min-height: 36px; }
 
+/* stage 5: payment, today, danger zone */
+.sandbox-note { margin: 4px 0 0; font-size: 13px; background: #fdf6e3; color: #6b4a05; border-radius: 10px; padding: 8px 12px; }
+.pay-box { background: #fdf1dc; color: #6b4a05; border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+.pay-box b { font-size: 17px; color: #4a3304; }
+.pay-box.is-paid { background: var(--k-green); color: #d6eee0; }
+.pay-box.is-paid b { color: #fff; }
+.pay-tag.paid { background: var(--k-green-soft); color: #17603b; }
+.today-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.today-stats div { background: #fff; border: 1px solid var(--k-line); border-radius: 14px; padding: 10px 12px; }
+.today-stats small { display: block; font-size: 12px; color: var(--k-muted); }
+.today-stats b { display: block; font-size: 18px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.danger-zone { background: #fff; border: 1px solid #f0c9c4; border-radius: 16px; padding: 16px; }
+.app .switch-lg { display: flex; align-items: flex-start; gap: .7rem; padding-left: 0; }
+.app .switch-lg .form-check-input { float: none; flex: none; margin: 2px 0 0; }
+.danger-zone hr { border-color: #f0dcd9; opacity: 1; }
+
 @media (prefers-reduced-motion: reduce) {
   .item-card, .updated-flash { transition: none; animation: none; }
 }

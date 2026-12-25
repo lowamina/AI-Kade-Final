@@ -24,6 +24,7 @@ try {
   $("cName").value = me.name || "";
   $("cPhone").value = me.phone || "";
   $("cAddress").value = me.address || "";
+  $("cEmail").value = me.email || "";
 } catch { /* ignore */ }
 
 if (!shopId) location.href = "shop.html";
@@ -77,7 +78,8 @@ function render() {
 
   const closed = shop.open === false;
   placeBtn.disabled = closed;
-  placeBtn.textContent = closed ? "Shop is closed now" : `Place order · ${rs(total)}`;
+  const online = form.querySelector('input[name="pay"]:checked')?.value === "payhere";
+  placeBtn.textContent = closed ? "Shop is closed now" : online ? `Pay ${rs(total)} online` : `Place order · ${rs(total)}`;
 }
 
 $("lines").addEventListener("click", e => {
@@ -88,13 +90,40 @@ $("lines").addEventListener("click", e => {
   render();
 });
 
+function updatePay() {
+  const online = form.querySelector('input[name="pay"]:checked')?.value === "payhere";
+  $("emailNeed").textContent = online ? "(needed for online payment)" : "(optional, for your receipt)";
+  $("sandboxNote").classList.toggle("d-none", !online);
+  $("placeHint").textContent = online
+    ? "Next you'll go to PayHere's secure page to pay. Then you come back to your receipt."
+    : "The shop confirms your order. You'll get an order number and a receipt.";
+  render();
+}
+
+// Send the customer to PayHere's secure page (the server made the hash)
+export function goToPayHere({ url, fields }) {
+  const f = document.createElement("form");
+  f.method = "POST";
+  f.action = url;
+  for (const [name, value] of Object.entries(fields)) {
+    const input = document.createElement("input");
+    input.type = "hidden"; input.name = name; input.value = value;
+    f.appendChild(input);
+  }
+  document.body.appendChild(f);
+  f.submit();
+}
+
 function updateHow() {
   const how = form.querySelector('input[name="how"]:checked')?.value;
   $("addressBox").classList.toggle("d-none", how !== "delivery");
   $("codTitle").textContent = how === "delivery" ? "Cash on delivery" : "Pay at the shop";
   $("codNote").textContent = how === "delivery" ? "Pay when you get your items" : "Pay in cash when you collect";
 }
-form.addEventListener("change", e => { if (e.target.name === "how") updateHow(); });
+form.addEventListener("change", e => {
+  if (e.target.name === "how") updateHow();
+  if (e.target.name === "pay") updatePay();
+});
 
 form.addEventListener("submit", async e => {
   e.preventDefault();
@@ -109,20 +138,24 @@ form.addEventListener("submit", async e => {
     note: $("cNote").value.trim(),
     how,
     address: how === "delivery" ? $("cAddress").value.trim() : "",
-    payment: "cod"
+    email: $("cEmail").value.trim(),
+    payment: form.querySelector('input[name="pay"]:checked')?.value === "payhere" ? "payhere" : "cod"
   };
   if (!body.name) return showError("Please enter your name."), $("cName").focus();
   if (!/^(\+?94|0)\d{9}$/.test(body.phone.replace(/[\s\-().]/g, ""))) return showError("Please enter a phone number like 0771234567."), $("cPhone").focus();
   if (how === "delivery" && body.address.length < 5) return showError("Please enter your delivery address."), $("cAddress").focus();
+  if (body.email && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(body.email)) return showError("That email doesn't look right."), $("cEmail").focus();
+  if (body.payment === "payhere" && !body.email) return showError("Please enter your email for online payment. PayHere sends the payment receipt there."), $("cEmail").focus();
 
   placing = true;
   placeBtn.disabled = true;
-  placeBtn.textContent = "Placing your order…";
+  placeBtn.textContent = body.payment === "payhere" ? "Opening PayHere…" : "Placing your order…";
   try {
     const r = await callApi("placeOrder", body);
-    try { localStorage.setItem("aikade-me", JSON.stringify({ name: body.name, phone: body.phone, address: body.address })); } catch { /* ignore */ }
+    try { localStorage.setItem("aikade-me", JSON.stringify({ name: body.name, phone: body.phone, address: body.address, email: body.email })); } catch { /* ignore */ }
     clearCart(shopId);
     rememberOrder({ shopId, orderId: r.orderId, code: r.code, total: r.total, shopName: shop.name || "" });
+    if (r.payhere) return goToPayHere(r.payhere);
     location.href = `order.html?shop=${encodeURIComponent(shopId)}&order=${encodeURIComponent(r.orderId)}&new=1`;
   } catch (err) {
     placing = false;

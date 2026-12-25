@@ -16,6 +16,13 @@ function showMsg(text) {
   msg.classList.toggle("d-none", !text);
 }
 
+// Just deleted a shop: say so (once)
+if (new URLSearchParams(location.search).get("deleted")) {
+  msg.classList.replace("text-danger", "text-success");
+  showMsg("Your shop was deleted. You can sign in again to create a new shop.");
+  history.replaceState(null, "", "login.html");
+}
+
 googleBtn.addEventListener("click", async () => {
   showMsg("");
   googleBtn.disabled = true;
