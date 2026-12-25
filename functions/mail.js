@@ -107,17 +107,24 @@ function customerStatus(order, shop, links) {
 // ---------- sending ----------
 let transport = null;
 async function sendMail(cfg, to, mail, replyTo) {
+  const user = String(cfg.user || "").trim();
+  const pass = String(cfg.pass || "").trim();
+  to = String(to || "").trim();
   if (!validEmail(to) || !mail) return false;
-  if (!cfg.user || !cfg.pass || cfg.pass === "none") return false;     // emails not set up yet
+  if (!validEmail(user) || !pass || pass === "none") {                  // emails not set up yet
+    console.warn(`Email skipped: ${!validEmail(user) ? "GMAIL_USER is not set" : "GMAIL_APP_PASSWORD is not set"}`);
+    return false;
+  }
   if (!transport) {
     const nodemailer = cfg.nodemailer || require("nodemailer");
-    transport = nodemailer.createTransport({ service: "gmail", auth: { user: cfg.user, pass: cfg.pass.replace(/\s+/g, "") } });
+    transport = nodemailer.createTransport({ service: "gmail", auth: { user, pass: pass.replace(/\s+/g, "") } });
   }
   await transport.sendMail({
-    from: { name: "AI kade", address: cfg.user },
+    from: { name: "AI kade", address: user },
     to, replyTo: validEmail(replyTo) ? replyTo : undefined,
     subject: mail.subject, html: mail.html, text: mail.text
   });
+  console.log(`Email sent to ${to.replace(/^(.{2}).*@/, "$1…@")}: ${mail.subject}`);
   return true;
 }
 const resetTransport = () => { transport = null; };
