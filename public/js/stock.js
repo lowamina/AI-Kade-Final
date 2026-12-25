@@ -4,7 +4,7 @@
 // =====================================================
 import {
   db, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, orderBy,
-  serverTimestamp, Timestamp, esc, rs, slug
+  serverTimestamp, Timestamp, esc, rs, slug, callApi
 } from "./firebase.js";
 
 let items = [];               // latest items, shared with chat.js
@@ -36,9 +36,11 @@ export function initStock(uid) {
     list.innerHTML = shown.map(i => `
       <div class="list-group-item">
         <div class="d-flex justify-content-between align-items-start gap-2">
-          <div>
+          ${thumb(i)}
+          <div class="flex-grow-1">
             <div class="fw-semibold">${esc(i.nameSi || i.name)}</div>
             <small class="text-muted">${esc(i.name)}${i.unit ? " · " + esc(i.unit) : ""}</small>
+            <div class="photo-actions">${photoActions(i)}</div>
           </div>
           <div class="form-check form-switch m-0">
             <input class="form-check-input stock-toggle" type="checkbox" role="switch"
@@ -65,6 +67,83 @@ export function initStock(uid) {
   }
 
   search.addEventListener("input", render);
+
+  // ---------- item photos ----------
+  function thumb(i) {
+    const url = i.photo?.url;
+    if (url && /^(https:|data:image\/)/.test(url)) {
+      return `<img class="stock-thumb" src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" title="${esc(i.photo.credit || "")}">`;
+    }
+    const searching = isSearching(i);
+    return `<span class="stock-thumb empty" aria-hidden="true">${searching ? "…" : esc(([...(i.name || "?")][0] || "?").toUpperCase())}</span>`;
+  }
+  // Just added or renamed (last minute) and not looked at yet → the server is searching
+  function isSearching(i) {
+    if (i.photo?.url || i.photoBy) return false;
+    const t = i.updatedAt?.toDate?.()?.getTime?.() || 0;
+    return Date.now() - t < 60000;
+  }
+  function photoActions(i) {
+    const has = !!i.photo?.url;
+    const auto = has && i.photoBy !== "owner";
+    const label = !has && isSearching(i) ? "Finding a photo…" : "";
+    return [
+      label && `<small class="text-secondary">${label}</small>`,
+      auto && `<button type="button" class="link-btn" data-photo="another" data-id="${esc(i.id)}">Another photo</button>`,
+      !has && !isSearching(i) && `<button type="button" class="link-btn" data-photo="find" data-id="${esc(i.id)}">Find photo</button>`,
+      `<label class="link-btn mb-0">My photo<input type="file" accept="image/*" capture="environment" class="d-none photo-file" data-id="${esc(i.id)}"></label>`,
+      has && `<button type="button" class="link-btn text-danger" data-photo="remove" data-id="${esc(i.id)}">Remove</button>`
+    ].filter(Boolean).join("");
+  }
+
+  list.addEventListener("click", async e => {
+    const btn = e.target.closest("[data-photo]");
+    if (!btn) return;
+    const id = btn.dataset.id;
+    const ref = doc(db, "shops", uid, "items", id);
+    if (btn.dataset.photo === "remove") {
+      await updateDoc(ref, { photo: null, photoBy: "owner", updatedAt: serverTimestamp() }).catch(err => showError("Could not remove: " + err.message));
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = "Looking…";
+    try {
+      const r = await callApi("itemPhoto", { action: btn.dataset.photo, itemId: id }, { withAuth: true });
+      if (!r.found) { btn.textContent = "No other photo found"; setTimeout(render, 2500); }
+    } catch (err) {
+      showError(err.message);
+      render();
+    }
+  });
+
+  // The owner's own photo: made small (about 20 KB) before saving
+  list.addEventListener("change", async e => {
+    if (!e.target.classList.contains("photo-file")) return;
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const url = await smallJpeg(file, 320, 30000);
+      await updateDoc(doc(db, "shops", uid, "items", e.target.dataset.id),
+        { photo: { url, source: "owner", credit: "Photo: the shop" }, photoBy: "owner", updatedAt: serverTimestamp() });
+    } catch (err) {
+      showError("Could not use that photo: " + err.message);
+    }
+  });
+
+  document.getElementById("photosAll").addEventListener("click", async e => {
+    const btn = e.currentTarget;
+    const msg = document.getElementById("photosAllMsg");
+    btn.disabled = true;
+    msg.textContent = "Finding photos… this can take a minute.";
+    try {
+      const r = await callApi("itemPhoto", { action: "all" }, { withAuth: true });
+      msg.textContent = r.done ? `Found ${r.found} photo${r.found === 1 ? "" : "s"} for ${r.done} item${r.done === 1 ? "" : "s"}.${r.left ? " Tap again for the rest." : ""}` : "Every item already has a photo (or you chose none).";
+    } catch (err) {
+      msg.textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   // ---------- edit in place ----------
   list.addEventListener("change", async e => {
@@ -150,4 +229,29 @@ export function initStock(uid) {
     document.getElementById("missedList").innerHTML = rows.map(([item, n]) =>
       `<li>${n} ${n === 1 ? "person" : "people"} asked for <b>${esc(item)}</b></li>`).join("");
   }, () => { /* missed sales are optional; ignore errors */ });
+}
+
+// Shrink a photo to a small JPEG data URL (max side `size`, at most `maxChars`)
+function smallJpeg(file, size, maxChars) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, size / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * scale);
+      c.height = Math.round(img.height * scale);
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      for (let q = 0.8; q >= 0.3; q -= 0.1) {
+        const url = c.toDataURL("image/jpeg", q);
+        if (url.length <= maxChars) return resolve(url);
+      }
+      reject(new Error("photo is too detailed, try another"));
+    };
+    img.onerror = () => reject(new Error("not a photo"));
+    img.src = URL.createObjectURL(file);
+  });
 }

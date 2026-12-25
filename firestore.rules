@@ -34,6 +34,11 @@ service cloud.firestore {
       return !(key in d) || d[key] == null || (d[key] is number && d[key] >= -limit && d[key] <= limit);
     }
     // Shop profile fields that customers see (Profile tab)
+    function okPhoto(d) {
+      return !("photo" in d) || d.photo == null
+        || (d.photo is map && d.photo.url is string && d.photo.url.size() <= 40000);
+    }
+
     function validProfile(d) {
       return optText(d, "area", 80) && optText(d, "description", 300) && optText(d, "hours", 80)
           && optText(d, "phone", 16) && optText(d, "whatsapp", 16)
@@ -62,7 +67,9 @@ service cloud.firestore {
 
       match /items/{itemId} {
         allow read: if true;
-        allow write: if isOwner(shopId);
+        // The owner's own photo is a small JPEG (about 20 KB); library photos are short links
+        allow create, update: if isOwner(shopId) && okPhoto(request.resource.data);
+        allow delete: if isOwner(shopId);
       }
 
       match /naya/{customerId} {

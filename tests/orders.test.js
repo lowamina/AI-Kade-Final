@@ -24,7 +24,7 @@ const fakeAdmin = {
 const fakes = {
   "firebase-admin": fakeAdmin,
   "firebase-functions/v2/https": { onRequest: (opts, fn) => fn },
-  "firebase-functions/v2/firestore": { onDocumentCreated: (opts, fn) => fn, onDocumentUpdated: (opts, fn) => fn },
+  "firebase-functions/v2/firestore": { onDocumentCreated: (opts, fn) => fn, onDocumentUpdated: (opts, fn) => fn, onDocumentWritten: (opts, fn) => fn },
   "firebase-functions/params": { defineSecret: () => ({ value: () => "K" }), defineString: (n, o) => ({ value: () => o.default }) },
   "firebase-functions/logger": { error() {}, warn() {} }
 };

@@ -40,7 +40,7 @@ const params = { PAYHERE_MERCHANT_ID: "1239776", PAYHERE_SANDBOX: "true", SITE_U
 const fakes = {
   "firebase-admin": fakeAdmin,
   "firebase-functions/v2/https": { onRequest: (o, fn) => fn },
-  "firebase-functions/v2/firestore": { onDocumentCreated: (o, fn) => fn, onDocumentUpdated: (o, fn) => fn },
+  "firebase-functions/v2/firestore": { onDocumentCreated: (o, fn) => fn, onDocumentUpdated: (o, fn) => fn, onDocumentWritten: (o, fn) => fn },
   "firebase-functions/params": {
     defineSecret: n => ({ value: () => n === "PAYHERE_MERCHANT_SECRET" ? SECRET : n === "GMAIL_APP_PASSWORD" ? "abcd efgh ijkl mnop" : "K" }),
     defineString: (n, o) => ({ value: () => params[n] ?? o.default })

@@ -25,7 +25,7 @@
 // =====================================================
 
 const { onRequest } = require("firebase-functions/v2/https");
-const { onDocumentCreated, onDocumentUpdated } = require("firebase-functions/v2/firestore");
+const { onDocumentCreated, onDocumentUpdated, onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { defineSecret, defineString } = require("firebase-functions/params");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
@@ -35,6 +35,7 @@ const { checkOrder, receipt } = require("./orders");
 const { orderAlert, sendAlert } = require("./notify");
 const { checkoutFields, checkNotify } = require("./payhere");
 const mail = require("./mail");
+const { photoQuery, findPhoto } = require("./photos");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -635,6 +636,97 @@ exports.deleteShop = onRequest(
     } catch (err) {
       logger.error("deleteShop failed", err);
       return res.status(500).json({ error: "Could not delete the shop. Please try again." });
+    }
+  }
+);
+
+// ---------- item photos: Open Food Facts + Wikimedia Commons, Gemini picks ----------
+// A new item (or a renamed one) gets a matching photo by itself. The same search
+// ("samba rice") is shared by every shop through photoCache, so Gemini only
+// checks each kind of item once. The owner can change or remove it any time.
+const photoKeyId = q => q.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80) || "x";
+const geminiPick = req => callGemini(req, "low");
+
+async function autoPhoto(item, q, skip = []) {
+  const cacheRef = db.doc(`photoCache/${photoKeyId(q)}`);
+  if (!skip.length) {
+    const cached = await cacheRef.get();
+    if (cached.exists) {
+      const c = cached.data();
+      const fresh = c.at?.toDate ? Date.now() - c.at.toDate().getTime() < 7 * 864e5 : true;
+      if (c.photo || fresh) return c.photo || null;     // known photo, or recently found nothing
+    }
+  }
+  const { photo } = await findPhoto(item, { pick: geminiPick, skip });
+  if (!skip.length) await cacheRef.set({ q, photo: photo || null, at: admin.firestore.FieldValue.serverTimestamp() });
+  return photo || null;
+}
+exports.autoPhoto = autoPhoto;
+
+exports.onItemWritten = onDocumentWritten(
+  { document: "shops/{shopId}/items/{itemId}", region: FIRESTORE_REGION, memory: "256MiB", timeoutSeconds: 120, secrets: [GEMINI_API_KEY] },
+  async event => {
+    const after = event.data?.after;
+    if (!after?.exists) return;
+    const item = after.data();
+    if (item.photoBy === "owner") return;                // the owner chose a photo (or none)
+    const q = photoQuery(item);
+    if (!q || item.photoKey === q) return;               // already looked for this name
+    try {
+      const photo = await autoPhoto(item, q);
+      await after.ref.update({ photo, photoKey: q, photoBy: photo ? "auto" : "none" });
+    } catch (err) {
+      logger.error("item photo failed", { item: item.name, err: String(err.message || err) });
+    }
+  }
+);
+
+// Owner buttons in the Stock tab:
+//   { action: "another", itemId }  another photo for this item
+//   { action: "find", itemId }     look again (after removing, or none found)
+//   { action: "all" }              find photos for every item that has none
+exports.itemPhoto = onRequest(
+  { secrets: [GEMINI_API_KEY], memory: "256MiB", timeoutSeconds: 300, cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
+    const uid = await getUidFromRequest(req);
+    if (!uid) return res.status(401).json({ error: "Please sign in again." });
+    const { action, itemId } = req.body || {};
+    try {
+      if (action === "all") {
+        const snap = await db.collection(`shops/${uid}/items`).get();
+        const todo = snap.docs.filter(d => !d.data().photo && d.data().photoBy !== "owner").slice(0, 40);
+        const started = Date.now();
+        let found = 0, done = 0;
+        for (const d of todo) {
+          if (Date.now() - started > 240000) break;          // stay inside the time limit
+          const item = d.data();
+          const q = photoQuery(item);
+          if (!q) continue;
+          const photo = await autoPhoto(item, q).catch(() => null);
+          await d.ref.update({ photo, photoKey: q, photoBy: photo ? "auto" : "none" });
+          done++; if (photo) found++;
+        }
+        return res.json({ done, found, left: todo.length - done });
+      }
+      if (typeof itemId !== "string" || !itemId || itemId.includes("/") || itemId.length > 150) return res.status(400).json({ error: "Unknown item." });
+      const ref = db.doc(`shops/${uid}/items/${itemId}`);
+      const snap = await ref.get();
+      if (!snap.exists) return res.status(404).json({ error: "Item not found." });
+      const item = snap.data();
+      const q = photoQuery(item);
+      if (!q) return res.status(400).json({ error: "This item needs an English name to find a photo." });
+      if (action === "another" || action === "find") {
+        const skip = action === "another" ? [item.photo?.url, ...(item.photoSkip || [])].filter(Boolean).slice(-10) : [];
+        const photo = action === "another" ? await autoPhoto(item, q, skip.length ? skip : ["-"]) : await autoPhoto(item, q, ["-"]);
+        if (!photo) return res.json({ found: false });
+        await ref.update({ photo, photoKey: q, photoBy: "auto", photoSkip: skip });
+        return res.json({ found: true, photo });
+      }
+      return res.status(400).json({ error: "Unknown action." });
+    } catch (err) {
+      logger.error("itemPhoto failed", err);
+      return res.status(500).json({ error: "Could not find a photo right now. Please try again." });
     }
   }
 );

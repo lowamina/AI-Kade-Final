@@ -22,6 +22,17 @@ const TINTS = ["#1e7d4f", "#2f8f5b", "#b8641d", "#3b6ea8", "#8a4fa3", "#a5452b",
 const tint = text => TINTS[[...String(text || "?")].reduce((n, c) => n + c.codePointAt(0), 0) % TINTS.length];
 const firstLetter = s => ([...String(s || "").trim()][0] || "?").toUpperCase();
 
+// Item picture: the product photo if it has one, else a coloured letter tile
+function itemTile(i, cls = "item-tile") {
+  const t = tint(i.name);
+  const url = i.photo?.url;
+  if (url && /^(https:|data:image\/)/.test(url)) {
+    return `<span class="${cls} has-photo"><img src="${esc(url)}" alt="${esc(i.name || "")}" loading="lazy" referrerpolicy="no-referrer"
+      title="${esc(i.photo.credit || "")}" onerror="this.parentNode.classList.remove('has-photo');this.replaceWith(document.createTextNode('${esc(firstLetter(i.name))}'))"></span>`;
+  }
+  return `<span class="${cls}" style="background:${t}22;color:${t}">${esc(firstLetter(i.name))}</span>`;
+}
+
 // Shop photo, or a coloured tile with the first letter
 function avatarHtml(s, cls = "shop-avatar") {
   if (s.photo) return `<span class="${cls}" style="background-image:url('${esc(s.photo)}')" aria-hidden="true"></span>`;
@@ -270,7 +281,7 @@ function itemCard({ shop: s, km, matches }, q) {
     </div>
     ${shown.map(i => `
       <div class="found-item">
-        <span class="item-tile sm" style="background:${tint(i.name)}22;color:${tint(i.name)}">${esc(firstLetter(i.name))}</span>
+        ${itemTile(i, "item-tile sm")}
         <span class="flex-grow-1">
           <b>${esc(i.name)}${i.nameSi && i.nameSi !== i.name ? ` · ${esc(i.nameSi)}` : ""}</b>
           <small>${rs(i.price)}${i.unit ? " / " + esc(i.unit) : ""}${i.qty != null && i.qty !== "" ? ` · ${esc(i.qty)} left` : ""}</small>
@@ -371,7 +382,7 @@ function showShop(id) {
       const label = esc(i.name || i.nameSi);
       return `
         <div class="item-card ${inStock ? "" : "out"}">
-          <span class="item-tile" style="background:${t}22;color:${t}">${esc(firstLetter(i.name))}</span>
+          ${itemTile(i)}
           <span class="item-name">${esc(i.nameSi || i.name)}</span>
           <small class="item-sub">${esc(i.nameSi ? i.name : "")}${i.nameSi && i.unit ? " · " : ""}${esc(i.unit || "")}</small>
           <span class="item-price">${rs(i.price)}</span>
@@ -390,6 +401,16 @@ function showShop(id) {
         </div>`;
     }).join("");
     renderCartBar();
+    renderCredits();
+  }
+
+  // Photo credits (the libraries allow reuse when the author is named)
+  function renderCredits() {
+    const credited = items.filter(i => i.photo?.url && i.photo.source && i.photo.source !== "owner");
+    const box = $("photoCredits");
+    box.classList.toggle("d-none", !credited.length);
+    $("photoCreditList").innerHTML = credited.map(i =>
+      `<li>${esc(i.name)}: <a href="${esc(i.photo.page || "#")}" target="_blank" rel="noopener">${esc(i.photo.credit || i.photo.source)}</a></li>`).join("");
   }
 
   list.addEventListener("click", e => {
