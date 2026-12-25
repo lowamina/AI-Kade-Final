@@ -154,7 +154,8 @@ form.addEventListener("submit", async e => {
     const r = await callApi("placeOrder", body);
     try { localStorage.setItem("aikade-me", JSON.stringify({ name: body.name, phone: body.phone, address: body.address, email: body.email })); } catch { /* ignore */ }
     clearCart(shopId);
-    rememberOrder({ shopId, orderId: r.orderId, code: r.code, total: r.total, shopName: shop.name || "" });
+    rememberOrder({ shopId, orderId: r.orderId, code: r.code, total: r.total, shopName: shop.name || "",
+      status: r.payhere ? "awaiting_payment" : "new", paid: false });
     if (r.payhere) return goToPayHere(r.payhere);
     location.href = `order.html?shop=${encodeURIComponent(shopId)}&order=${encodeURIComponent(r.orderId)}&new=1`;
   } catch (err) {

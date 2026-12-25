@@ -9,7 +9,7 @@ import {
 } from "./firebase.js";
 import { telLink, whatsappLink, directionsLink } from "./shopinfo.js";
 import { itemMatches, findShops, distanceKm, formatKm, walkTime, hasPoint } from "./finder.js";
-import { getCart, setQty, cartLines, myOrders } from "./cart.js";
+import { getCart, setQty, cartLines, myOrders, rememberOrder, forgetOrders } from "./cart.js";
 
 const params = new URLSearchParams(location.search);
 const shopId = params.get("shop");
@@ -126,13 +126,14 @@ function showHome() {
     render();
   });
 
-  // Orders this customer made from this phone (last 7 days)
-  const recent = myOrders();
-  $("myOrders").classList.toggle("d-none", !recent.length);
-  $("myOrdersList").innerHTML = recent.map(o => `
-    <a class="my-order" href="order.html?shop=${encodeURIComponent(o.shopId)}&order=${encodeURIComponent(o.orderId)}">
-      <b>#${esc(o.code)}</b><span>${esc(o.shopName || "")}</span><span>${rs(o.total)}</span>
-    </a>`).join("");
+  // Orders this customer made from this phone (last 7 days), with their status
+  renderMyOrders();
+  refreshMyOrders();
+  $("clearOrders").addEventListener("click", () => {
+    if (!confirm("Clear this list? Your orders stay with the shops. Only this phone's list is cleared.")) return;
+    forgetOrders();
+    renderMyOrders();
+  });
 
   function renderChips() {
     const types = [...new Set(shops.map(s => s.type || "Other"))].sort((a, b) => (a === "Other") - (b === "Other") || a.localeCompare(b));
@@ -186,6 +187,38 @@ function showHome() {
     note.textContent = soldOutAt.length
       ? `${soldOutAt.map(s => s.name).join(", ")} ${soldOutAt.length === 1 ? "has" : "have"} it, but it's out of stock now.` : "";
   }
+}
+
+// ---------- "Your orders" on the customer home ----------
+function orderTag(o) {
+  if (o.status === "awaiting_payment" && !o.paid) return ["Not paid", "awaiting"];
+  const labels = { new: o.paid ? "Paid" : "Sent", accepted: "Accepted", ready: "Ready", done: "Done", cancelled: "Cancelled" };
+  return [labels[o.status] || "Sent", o.status === "new" && o.paid ? "paid" : o.status || "new"];
+}
+
+function renderMyOrders() {
+  const recent = myOrders();
+  $("myOrders").classList.toggle("d-none", !recent.length);
+  $("myOrdersList").innerHTML = recent.map(o => {
+    const [label, cls] = orderTag(o);
+    return `
+    <a class="my-order" href="order.html?shop=${encodeURIComponent(o.shopId)}&order=${encodeURIComponent(o.orderId)}">
+      <b>#${esc(o.code)}</b><span>${esc(o.shopName || "")}</span>
+      <span class="status-pill s-${esc(cls)}">${esc(label)}</span>
+      <span>${rs(o.total)}</span>
+    </a>`;
+  }).join("");
+}
+
+// Ask the server for the latest status of orders that aren't finished yet
+async function refreshMyOrders() {
+  const open = myOrders().filter(o => !["done", "cancelled"].includes(o.status)).slice(0, 5);
+  if (!open.length) return;
+  await Promise.allSettled(open.map(async o => {
+    const r = await callApi("getOrder", { shopId: o.shopId, orderId: o.orderId });
+    rememberOrder({ orderId: o.orderId, status: r.status, paid: r.paid === true });
+  }));
+  renderMyOrders();
 }
 
 let toastTimer;

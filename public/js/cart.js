@@ -48,10 +48,17 @@ export function cartLines(cart, items) {
   return { lines, dropped, count: lines.reduce((s, l) => s + l.qty, 0), total: lines.reduce((s, l) => s + l.total, 0) };
 }
 
+// Add an order, or update one we have (keeps its place and date)
 export function rememberOrder(o) {
-  const list = read(ORDERS_KEY, []).filter(x => x.orderId !== o.orderId);
-  list.unshift({ ...o, at: Date.now() });
-  write(ORDERS_KEY, list.slice(0, 10));
+  const list = read(ORDERS_KEY, []);
+  const safe = Array.isArray(list) ? list : [];
+  const i = safe.findIndex(x => x.orderId === o.orderId);
+  if (i >= 0) safe[i] = { ...safe[i], ...o };
+  else safe.unshift({ ...o, at: Date.now() });
+  write(ORDERS_KEY, safe.slice(0, 10));
+}
+export function forgetOrders() {
+  try { localStorage.removeItem(ORDERS_KEY); } catch { /* ignore */ }
 }
 export const myOrders = () => {
   const list = read(ORDERS_KEY, []);

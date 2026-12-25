@@ -47,7 +47,10 @@
 
     <main class="wrap py-3">
       <section id="myOrders" class="my-orders d-none" aria-label="Your orders">
-        <h2 class="h6 mb-2">Your orders</h2>
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <h2 class="h6 mb-0">Your orders</h2>
+          <button id="clearOrders" type="button" class="btn btn-link btn-sm text-secondary p-0">Clear</button>
+        </div>
         <div id="myOrdersList" class="my-orders-list"></div>
       </section>
       <div id="typeChips" class="chips" role="group" aria-label="Shop type"></div>

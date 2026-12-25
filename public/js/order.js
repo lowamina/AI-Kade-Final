@@ -37,7 +37,7 @@ async function load() {
     order = await callApi("getOrder", { shopId, orderId });
     $("loadError").classList.add("d-none");
     render();
-    rememberOrder({ shopId, orderId, code: order.code, total: order.total, shopName: order.shop.name });
+    rememberOrder({ shopId, orderId, code: order.code, total: order.total, shopName: order.shop.name, status: order.status, paid: order.paid === true });
   } catch (err) {
     if (!order) { $("loadError").textContent = err.message; $("loadError").classList.remove("d-none"); }
   } finally {

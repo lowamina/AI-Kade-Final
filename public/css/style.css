@@ -361,6 +361,10 @@ body.has-cart main { padding-bottom: 96px !important; }
 .pay-box b { font-size: 17px; color: #4a3304; }
 .pay-box.is-paid { background: var(--k-green); color: #d6eee0; }
 .pay-box.is-paid b { color: #fff; }
+.my-order .status-pill { font-size: 12px; padding: 2px 10px; }
+.status-pill.s-paid { background: var(--k-green-soft); color: #17603b; }
+.status-pill.s-awaiting { background: #fdf1dc; color: #7a4a05; }
+.test-card { user-select: all; background: #fff; color: #4a3304; padding: 1px 6px; border-radius: 6px; font-size: 13px; }
 .pay-tag.paid { background: var(--k-green-soft); color: #17603b; }
 .today-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
 .today-stats div { background: #fff; border: 1px solid var(--k-line); border-radius: 14px; padding: 10px 12px; }
