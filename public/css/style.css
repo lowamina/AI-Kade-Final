@@ -202,7 +202,7 @@ a.shop-card-name:hover { color: var(--k-green); }
 .bubble.agent { background: #fff; border-bottom-left-radius: 4px; }
 .bubble audio, .bubble img { max-width: 240px; }
 #chatForm .form-control { min-height: 48px; }
-#micBtn.recording { --bs-btn-bg: #c0392b; --bs-btn-border-color: #c0392b; --bs-btn-hover-bg: #a93226; width: auto; padding: 0 16px; }
+
 
 /* tabs: along the top on big screens, a bottom bar on phones */
 .owner-tabs { flex: none; background: #fff; }
@@ -387,6 +387,78 @@ body.has-cart main { padding-bottom: 96px !important; }
 .app .switch-lg { display: flex; align-items: flex-start; gap: .7rem; padding-left: 0; }
 .app .switch-lg .form-check-input { float: none; flex: none; margin: 2px 0 0; }
 .danger-zone hr { border-color: #f0dcd9; opacity: 1; }
+
+/* ---------- the mic: our main feature ---------- */
+.chat-bar { position: relative; }
+.mic-wrap { position: relative; flex: none; width: 56px; height: 56px; display: grid; place-items: center; }
+.mic-btn {
+  --level: 0;
+  position: relative; z-index: 1; width: 56px; height: 56px; border-radius: 50%; border: 0;
+  background: radial-gradient(circle at 35% 30%, #2a9a63, #1e7d4f 60%, #14532d);
+  color: #fff; display: grid; place-items: center;
+  box-shadow: 0 4px 14px rgba(30, 125, 79, .35);
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  transition: transform .15s ease, background .2s ease, box-shadow .2s ease;
+}
+.mic-btn:active { transform: scale(.94); }
+.mic-btn:focus-visible { outline: 3px solid rgba(30, 125, 79, .5); outline-offset: 3px; }
+.mic-btn .ic-stop, .mic-btn .ic-wait { display: none; }
+/* idle: a soft ring every few seconds says "tap me" */
+.mic-btn::before, .mic-btn::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; z-index: -1;
+}
+.mic-btn::before { background: rgba(30, 125, 79, .35); animation: mic-pulse 2.8s ease-out infinite; }
+@keyframes mic-pulse {
+  0% { transform: scale(1); opacity: .7; }
+  60%, 100% { transform: scale(1.7); opacity: 0; }
+}
+/* recording: red, and two rings that grow with the voice */
+.mic-btn.recording {
+  background: radial-gradient(circle at 35% 30%, #e0483a, #c0392b 60%, #8e2a20);
+  box-shadow: 0 4px 18px rgba(192, 57, 43, .45);
+}
+.mic-btn.recording .ic-mic { display: none; }
+.mic-btn.recording .ic-stop { display: block; }
+.mic-btn.recording::before {
+  animation: none; background: rgba(192, 57, 43, .28);
+  transform: scale(calc(1.15 + var(--level) * 0.9)); opacity: calc(.35 + var(--level) * .5);
+  transition: transform .08s linear, opacity .08s linear;
+}
+.mic-btn.recording::after {
+  background: rgba(192, 57, 43, .14);
+  transform: scale(calc(1.35 + var(--level) * 1.5)); opacity: calc(.2 + var(--level) * .5);
+  transition: transform .12s linear, opacity .12s linear;
+}
+/* waiting for Gemini */
+.mic-btn.thinking { background: #5f6b63; box-shadow: none; pointer-events: none; }
+.mic-btn.thinking::before { animation: none; opacity: 0; }
+.mic-btn.thinking .ic-mic { display: none; }
+.mic-btn.thinking .ic-wait { display: block; }
+
+.rec-bar {
+  flex: 1; min-width: 0; height: 48px; border-radius: 24px; background: #fdecea; color: #8e2a20;
+  display: flex; align-items: center; gap: 10px; padding: 0 12px 0 4px;
+}
+.rec-cancel { flex: none; width: 40px; height: 40px; border: 0; border-radius: 50%; background: #fff; color: #8e2a20; display: grid; place-items: center; }
+.rec-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #c0392b; animation: rec-blink 1s steps(2, start) infinite; }
+@keyframes rec-blink { to { opacity: .25; } }
+.rec-time { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 15px; flex: none; }
+.rec-wave { display: flex; align-items: center; gap: 3px; height: 28px; flex: none; }
+.rec-wave i { display: block; width: 4px; height: 28px; border-radius: 2px; background: #c0392b; transform: scaleY(.15); transform-origin: center; transition: transform .08s linear; }
+.rec-help { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mic-hint {
+  position: absolute; right: 8px; bottom: calc(100% + 6px); margin: 0; z-index: 2;
+  background: var(--k-ink); color: #fff; font-size: 13px; padding: 8px 12px; border-radius: 12px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .2); animation: hint-in .4s ease-out;
+}
+.mic-hint::after { content: ""; position: absolute; right: 22px; top: 100%; border: 7px solid transparent; border-top-color: var(--k-ink); }
+@keyframes hint-in { from { opacity: 0; transform: translateY(6px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .mic-btn::before, .mic-btn::after, .rec-dot, .mic-hint { animation: none !important; }
+  .mic-btn.recording::before, .mic-btn.recording::after { transform: scale(1.2); opacity: .3; transition: none; }
+  .rec-wave i { transition: none; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .item-card, .updated-flash { transition: none; animation: none; }

@@ -43,12 +43,28 @@
   <section id="chatView" class="view d-flex flex-column flex-grow-1 overflow-hidden">
     <main id="chat" class="flex-grow-1 overflow-auto p-3"></main>
 
-    <form id="chatForm" class="p-2 bg-white border-top d-flex gap-2 align-items-center">
-      <label class="btn btn-outline-success icon-only mb-0" title="Send a bill photo" aria-label="Send a bill photo">
+    <form id="chatForm" class="chat-bar p-2 bg-white border-top d-flex gap-2 align-items-center">
+      <p id="micHint" class="mic-hint d-none" role="note">Tap or hold to speak: සිංහල · தமிழ் · English</p>
+      <label id="photoBtn" class="btn btn-outline-success icon-only mb-0" title="Send a bill photo" aria-label="Send a bill photo">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg> <input id="photoInput" type="file" accept="image/*" capture="environment" hidden>
       </label>
-      <input id="textInput" class="form-control" placeholder="Type, or tap the mic" autocomplete="off" maxlength="1000">
-      <button id="micBtn" type="button" class="btn btn-success icon-only text-nowrap" aria-label="Record a voice note"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <input id="textInput" class="form-control" placeholder="Type, or tap / hold the mic" autocomplete="off" maxlength="1000">
+      <div id="recBar" class="rec-bar d-none" aria-live="polite">
+        <button id="recCancel" type="button" class="rec-cancel" aria-label="Cancel recording">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+        <span class="rec-dot" aria-hidden="true"></span>
+        <span id="recTime" class="rec-time">0:00</span>
+        <span class="rec-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <span id="recHelp" class="rec-help">Listening…</span>
+      </div>
+      <div class="mic-wrap">
+        <button id="micBtn" type="button" class="mic-btn" aria-label="Record a voice note. Tap to start, or hold to talk.">
+          <svg class="ic-mic" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+          <svg class="ic-stop" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/></svg>
+          <span class="ic-wait spinner-border spinner-border-sm" aria-hidden="true"></span>
+        </button>
+      </div>
       <button id="sendBtn" type="submit" class="btn btn-success d-none">Send</button>
     </form>
   </section>

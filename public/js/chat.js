@@ -36,13 +36,14 @@ export function initChat(uid) {
   textInput.addEventListener("input", () => {
     const hasText = textInput.value.trim().length > 0;
     sendBtn.classList.toggle("d-none", !hasText);
-    micBtn.classList.toggle("d-none", hasText);
+    micBtn.parentElement.classList.toggle("d-none", hasText);
   });
 
   // ---------- send anything to the agent ----------
   async function ask(payload) {
     if (busy) return;
     busy = true;
+    micBtn.classList.add("thinking");
     const thinking = addBubble(`<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span><span class="wait">Thinking…</span>`, "agent");
     const started = Date.now();
     const timer = setInterval(() => {
@@ -59,6 +60,7 @@ export function initChat(uid) {
     } finally {
       clearInterval(timer);
       busy = false;
+      micBtn.classList.remove("thinking");
     }
   }
 
@@ -73,43 +75,159 @@ export function initChat(uid) {
     ask({ kind: "text", text });
   });
 
-  // ---------- voice note ----------
-  let recorder;
-  let chunks = [];
+  // ---------- voice note: tap to start/stop, or hold to talk ----------
+  // Idle: soft pulse. Recording: red, rings move with your voice, timer, ✕ to cancel.
+  // Hold (longer than 0.4 s) and let go = send. Short tap = keeps recording until you tap again.
+  const recBar = document.getElementById("recBar");
+  const recTime = document.getElementById("recTime");
+  const recHelp = document.getElementById("recHelp");
+  const recCancel = document.getElementById("recCancel");
+  const photoBtn = document.getElementById("photoBtn");
+  const micHint = document.getElementById("micHint");
+  const waveBars = [...recBar.querySelectorAll(".rec-wave i")];
+  const HOLD_MS = 400, MIN_MS = 700, MAX_MS = 120000;
+  let recorder = null, chunks = [], stream = null, audioCtx = null, raf = 0, tick = 0;
+  let startedAt = 0, pressAt = 0, holding = false, cancelled = false, starting = false, stopWhenReady = false;
 
-  micBtn.addEventListener("click", async () => {
-    if (recorder && recorder.state === "recording") {
-      recorder.stop();
+  try { if (!localStorage.getItem("aikade-mic-used")) micHint.classList.remove("d-none"); } catch { /* ignore */ }
+
+  const isRecording = () => recorder && recorder.state === "recording";
+
+  function setMode(mode) {                       // "idle" | "recording"
+    const rec = mode === "recording";
+    micBtn.classList.toggle("recording", rec);
+    recBar.classList.toggle("d-none", !rec);
+    textInput.classList.toggle("d-none", rec);
+    photoBtn.classList.toggle("d-none", rec);
+    micBtn.setAttribute("aria-label", rec
+      ? (holding ? "Recording. Let go to send." : "Recording. Tap to stop and send.")
+      : "Record a voice note. Tap to start, or hold to talk.");
+    if (!rec) { micBtn.style.setProperty("--level", 0); waveBars.forEach(b => b.style.transform = ""); }
+  }
+
+  async function startRecording() {
+    if (isRecording() || starting || busy) return;
+    starting = true;
+    cancelled = false;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch {
+      starting = false;
+      addBubble("⚠️ Microphone blocked. Allow the microphone in your browser settings and try again.", "agent");
       return;
     }
+    recorder = new MediaRecorder(stream);
+    chunks = [];
+    recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+    recorder.onstop = finishRecording;
+    recorder.start();
+    starting = false;
+    startedAt = Date.now();
+    if (stopWhenReady) { stopWhenReady = false; setTimeout(() => stopRecording(), 0); }
+    recHelp.textContent = holding ? "Let go to send" : "Tap ■ to send";
+    setMode("recording");
+    showLevels();
+    tick = setInterval(() => {
+      const ms = Date.now() - startedAt;
+      const s = Math.floor(ms / 1000);
+      recTime.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+      if (ms >= MAX_MS) stopRecording();              // 2 minutes is enough for a voice note
+    }, 250);
+    try { localStorage.setItem("aikade-mic-used", "1"); } catch { /* ignore */ }
+    micHint.classList.add("d-none");
+  }
+
+  // The rings and bars follow the real loudness of the voice
+  function showLevels() {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      recorder = new MediaRecorder(stream);
-      chunks = [];
-      recorder.ondataavailable = e => chunks.push(e.data);
-      recorder.onstop = async () => {
-        stream.getTracks().forEach(t => t.stop());
-        micBtn.innerHTML = MIC_ICON;
-        micBtn.setAttribute("aria-label", "Record a voice note");
-        micBtn.classList.remove("recording");
-        const blob = new Blob(chunks, { type: recorder.mimeType });
-        addBubble(`<audio controls src="${URL.createObjectURL(blob)}"></audio>`, "me");
-        try {
-          ask({ kind: "audio", ...(await audioToWav(blob)) });
-        } catch (err) {
-          addBubble(err.code === "silent"
-            ? "🎤 I didn't hear anything. Hold the phone closer, speak, then tap Stop."
-            : "⚠️ Could not read the recording. Please try again.", "agent");
-        }
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 512;
+      audioCtx.createMediaStreamSource(stream).connect(analyser);
+      const data = new Uint8Array(analyser.fftSize);
+      let level = 0;
+      const draw = () => {
+        analyser.getByteTimeDomainData(data);
+        let sum = 0;
+        for (const v of data) sum += (v - 128) * (v - 128);
+        const rms = Math.sqrt(sum / data.length) / 128;          // 0 … ~1
+        level = level * 0.7 + Math.min(1, rms * 4) * 0.3;        // smooth
+        micBtn.style.setProperty("--level", level.toFixed(3));
+        waveBars.forEach((b, i) => {
+          const wobble = 0.55 + 0.45 * Math.sin(Date.now() / 120 + i * 1.3);
+          b.style.transform = `scaleY(${(0.15 + level * wobble * 0.85).toFixed(3)})`;
+        });
+        raf = requestAnimationFrame(draw);
       };
-      recorder.start();
-      micBtn.textContent = "Stop";
-      micBtn.setAttribute("aria-label", "Stop recording");
-      micBtn.classList.add("recording");
-    } catch (err) {
-      addBubble("⚠️ Microphone blocked. Allow the microphone in your browser settings and try again.", "agent");
+      draw();
+    } catch { /* no levels: the button still works */ }
+  }
+
+  function stopRecording(cancel = false) {
+    cancelled = cancel;
+    if (isRecording()) recorder.stop();
+  }
+
+  async function finishRecording() {
+    clearInterval(tick);
+    cancelAnimationFrame(raf);
+    audioCtx?.close().catch(() => {});
+    stream?.getTracks().forEach(t => t.stop());
+    const ms = Date.now() - startedAt;
+    holding = false;
+    setMode("idle");
+    recTime.textContent = "0:00";
+    if (cancelled) { stopWhenReady = false; return; }
+    if (ms < MIN_MS) {
+      addBubble("🎤 That was too short. Tap the mic once to start, or hold it while you speak.", "agent");
+      return;
     }
+    const blob = new Blob(chunks, { type: recorder.mimeType });
+    addBubble(`<audio controls src="${URL.createObjectURL(blob)}"></audio>`, "me");
+    try {
+      ask({ kind: "audio", ...(await audioToWav(blob)) });
+    } catch (err) {
+      addBubble(err.code === "silent"
+        ? "🎤 I didn't hear anything. Hold the phone closer and speak a little louder."
+        : "⚠️ Could not read the recording. Please try again.", "agent");
+    }
+  }
+
+  // Press: start (or stop if already recording in tap mode)
+  micBtn.addEventListener("pointerdown", e => {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault();
+    if (isRecording()) { stopRecording(); return; }
+    if (starting) { stopWhenReady = true; return; }      // tapped again before the mic was ready
+    pressAt = Date.now();
+    holding = true;
+    micBtn.setPointerCapture?.(e.pointerId);
+    startRecording();
   });
+  // Let go: held long enough → send; quick tap → keep recording (tap again to stop)
+  const release = () => {
+    if (!pressAt) return;
+    const held = Date.now() - pressAt;
+    pressAt = 0;
+    if (held >= HOLD_MS && (isRecording() || starting)) {
+      if (isRecording()) stopRecording();
+      else holding = false;
+      return;
+    }
+    holding = false;
+    if (isRecording()) recHelp.textContent = "Tap ■ to send";
+  };
+  micBtn.addEventListener("pointerup", release);
+  micBtn.addEventListener("pointercancel", release);
+  micBtn.addEventListener("contextmenu", e => e.preventDefault());
+  // Keyboard (Enter / Space): start and stop like a tap
+  micBtn.addEventListener("click", e => {
+    if (e.detail !== 0) return;                 // mouse/touch already handled
+    isRecording() ? stopRecording() : startRecording();
+  });
+  recCancel.addEventListener("click", () => stopRecording(true));
+  // Leaving the Chat tab or the page while recording → throw the recording away
+  document.addEventListener("visibilitychange", () => { if (document.hidden && isRecording()) stopRecording(true); });
 
   // ---------- bill photo ----------
   photoInput.addEventListener("change", async () => {
