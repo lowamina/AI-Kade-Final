@@ -570,3 +570,15 @@ body.landing {
   .landing .btn { transition: none; }
 }
 
+
+/* Which AI answered (shown under each AI reply in the owner chat) */
+.ai-tag {
+  display: inline-block;
+  margin-top: .4rem;
+  padding: .05rem .5rem;
+  border-radius: 999px;
+  font-size: .7rem;
+  color: #5f6b66;
+  background: rgba(0, 0, 0, .05);
+}
+.ai-tag.ai-roar { color: #7a4b00; background: #fff1d6; }

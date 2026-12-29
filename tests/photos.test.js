@@ -70,7 +70,7 @@ const fakes = {
   },
   "firebase-functions/v2/https": { onRequest: (o, fn) => fn },
   "firebase-functions/v2/firestore": { onDocumentCreated: (o, fn) => fn, onDocumentUpdated: (o, fn) => fn },
-  "firebase-functions/params": { defineSecret: () => ({ value: () => "K" }), defineString: (n, o) => ({ value: () => o.default }) },
+  "firebase-functions/params": { defineSecret: n => ({ value: () => n === "ROAR_API_KEY" ? "none" : "K" }), defineString: (n, o) => ({ value: () => o.default }) },
   "firebase-functions/logger": { error() {}, warn() {} }
 };
 const realLoad = Module._load;

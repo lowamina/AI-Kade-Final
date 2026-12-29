@@ -39,9 +39,29 @@ export function initChat(uid) {
     micBtn.parentElement.classList.toggle("d-none", hasText);
   });
 
+  // ---------- backup AI test switch ----------
+  // Type "test backup" in the chat: next messages go straight to the Roar AI backup
+  // (to show judges it works). Type "test backup off" to go back to normal.
+  let forceBackup = false;
+  try { forceBackup = sessionStorage.getItem("forceBackup") === "1"; } catch (e) {}
+  function backupSwitch(text) {
+    const t = text.toLowerCase().replace(/\s+/g, " ").trim();
+    if (t !== "test backup" && t !== "test backup on" && t !== "test backup off") return false;
+    forceBackup = t !== "test backup off";
+    try { sessionStorage.setItem("forceBackup", forceBackup ? "1" : "0"); } catch (e) {}
+    addBubble(forceBackup
+      ? "🧪 Backup test ON: your next messages skip Google Gemini and go to the Roar AI backup. Type <b>test backup off</b> to stop."
+      : "✅ Backup test OFF: Google Gemini answers first again, Roar AI only steps in if Gemini fails.", "agent");
+    return true;
+  }
+  const aiTag = ai => ai === "roar"
+    ? `<span class="ai-tag ai-roar" title="Google Gemini was busy or slow, so the backup answered">AI: Roar AI (backup)</span>`
+    : ai === "gemini" ? `<span class="ai-tag">AI: Gemini</span>` : "";
+
   // ---------- send anything to the agent ----------
   async function ask(payload) {
     if (busy) return;
+    if (forceBackup) payload = { ...payload, forceBackup: true };
     busy = true;
     micBtn.classList.add("thinking");
     const thinking = addBubble(`<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span><span class="wait">Thinking…</span>`, "agent");
@@ -49,7 +69,7 @@ export function initChat(uid) {
     const timer = setInterval(() => {
       const secs = Math.round((Date.now() - started) / 1000);
       const w = thinking.querySelector(".wait");
-      if (w) w.textContent = secs < 15 ? "Thinking…" : `Still waiting for Google's AI… ${secs}s (please keep this page open)`;
+      if (w) w.textContent = secs < 15 ? "Thinking…" : secs < 45 ? `Still waiting for Google's AI… ${secs}s` : `Asking the backup AI… ${secs}s (please keep this page open)`;
     }, 1000);
     try {
       const result = await callApi("agent", payload, { withAuth: true });
@@ -72,6 +92,7 @@ export function initChat(uid) {
     addBubble(esc(text), "me");
     textInput.value = "";
     textInput.dispatchEvent(new Event("input"));
+    if (backupSwitch(text)) return;
     ask({ kind: "text", text });
   });
 
@@ -277,7 +298,7 @@ export function initChat(uid) {
       <div class="d-flex flex-wrap gap-1">${options.join("")}</div></div>`;
   }
 
-  function showResult({ heard, reply, actions, needsClarification, source }) {
+  function showResult({ heard, reply, actions, needsClarification, source, ai }) {
     for (const a of actions) {
       if (a.type === "add_credit" || a.type === "add_payment") {
         const found = resolveCustomer(a.customer);
@@ -295,7 +316,7 @@ export function initChat(uid) {
       : "";
     const bubble = addBubble(`
       ${heard ? `<small class="text-muted d-block">${source === "quick" ? "⚡ " : ""}I heard: “${esc(heard)}”</small>` : ""}
-      ${esc(reply)}${list}`, "agent");
+      ${esc(reply)}${list}${aiTag(ai)}`, "agent");
 
     if (!actions.length) return;
     const box = bubble.querySelector(".actions");

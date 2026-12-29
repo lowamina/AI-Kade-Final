@@ -42,7 +42,7 @@ const fakes = {
   "firebase-functions/v2/https": { onRequest: (o, fn) => fn },
   "firebase-functions/v2/firestore": { onDocumentCreated: (o, fn) => fn, onDocumentUpdated: (o, fn) => fn, onDocumentWritten: (o, fn) => fn },
   "firebase-functions/params": {
-    defineSecret: n => ({ value: () => n === "PAYHERE_MERCHANT_SECRET" ? SECRET : n === "GMAIL_APP_PASSWORD" ? "abcd efgh ijkl mnop" : "K" }),
+    defineSecret: n => ({ value: () => n === "PAYHERE_MERCHANT_SECRET" ? SECRET : n === "GMAIL_APP_PASSWORD" ? "abcd efgh ijkl mnop" : n === "ROAR_API_KEY" ? "none" : "K" }),
     defineString: (n, o) => ({ value: () => params[n] ?? o.default })
   },
   "firebase-functions/logger": { error() {}, warn() {} },

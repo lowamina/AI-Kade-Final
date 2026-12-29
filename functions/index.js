@@ -36,6 +36,7 @@ const { orderAlert, sendAlert } = require("./notify");
 const { checkoutFields, checkNotify } = require("./payhere");
 const mail = require("./mail");
 const { photoQuery, findPhoto } = require("./photos");
+const { callRoar } = require("./roar");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -57,6 +58,14 @@ const GMAIL_APP_PASSWORD = defineSecret("GMAIL_APP_PASSWORD");
 const GEMINI_MODEL = defineString("GEMINI_MODEL", { default: "gemini-3-flash-preview" });
 // How much the model "thinks" first: minimal (fastest) or low. Some models only accept low.
 const GEMINI_THINKING = defineString("GEMINI_THINKING", { default: "minimal" });
+// Roar AI: backup AI when Google's Gemini fails (busy, slow, out of credit).
+// The key is set with:  firebase functions:secrets:set ROAR_API_KEY   ("none" = backup off)
+const ROAR_API_KEY = defineSecret("ROAR_API_KEY");
+// ROAR_BASE_URL goes in functions/.env.ai-kade (Roar gives it when the key is made). Empty = backup off.
+const ROAR_BASE_URL = defineString("ROAR_BASE_URL", { default: "" });
+const ROAR_MODEL = defineString("ROAR_MODEL", { default: "gemini-3.8-flash" });
+const ROAR_STT_MODEL = defineString("ROAR_STT_MODEL", { default: "whisper-large-v3-turbo" });
+
 // Backup models, used in this order when the main model is overloaded
 const GEMINI_FALLBACK_MODELS = defineString("GEMINI_FALLBACK_MODELS", { default: "gemini-3.6-flash,gemini-3.5-flash-lite" });
 
@@ -144,9 +153,50 @@ async function callGemini({ instructions, parts, schema }, level = null, attempt
   return JSON.parse(text);
 }
 
+// ---------- main AI with automatic backup ----------
+// Gemini first. If it fails, or hasn't answered in 45 seconds, the same request goes
+// to Roar AI. Returns { out, ai } where ai is "gemini" or "roar" (shown in the chat).
+// force = true skips Gemini (owner's "test backup" switch).
+const GEMINI_WAIT_MS = Number(process.env.AI_KADE_GEMINI_WAIT_MS) || 45000;   // tests use a shorter wait
+const roarConfig = () => ({
+  baseUrl: ROAR_BASE_URL.value().replace(/\/$/, ""),
+  apiKey: String(ROAR_API_KEY.value() || "").trim(),
+  model: ROAR_MODEL.value(),
+  sttModel: ROAR_STT_MODEL.value()
+});
+const roarReady = () => { const c = roarConfig(); return !!c.apiKey && c.apiKey !== "none" && /^https:\/\//.test(c.baseUrl); };
+
+function withDeadline(promise, ms) {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error("Gemini took too long"), { name: "TimeoutError" })), ms);
+  });
+  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+}
+
+async function callAI(req, { level = null, force = false } = {}) {
+  if (!force || !roarReady()) {
+    try {
+      const gemini = callGemini(req, level);
+      return { out: await (roarReady() ? withDeadline(gemini, GEMINI_WAIT_MS) : gemini), ai: "gemini" };
+    } catch (err) {
+      if (!roarReady()) throw err;
+      logger.warn("Gemini failed, using the Roar AI backup", { reason: String(err.message || err).slice(0, 200) });
+    }
+  }
+  try {
+    return { out: await callRoar(req, roarConfig()), ai: "roar" };
+  } catch (err) {
+    logger.error("Roar AI backup failed too", { reason: String(err.message || err).slice(0, 300) });
+    throw Object.assign(new Error(`Both AIs failed. ${err.message}`), { name: "BothFailed" });
+  }
+}
+exports.callAI = callAI;
+
 // Turn a technical error into a clear message for the app (never includes the key)
 function friendlyError(err) {
   const msg = String(err && err.message || err);
+  if (err && err.name === "BothFailed") return "Both AIs (Google Gemini and the Roar AI backup) are busy right now. Please try again in a minute, or type the message for an instant reply.";
   if (err && (err.name === "TimeoutError" || err.name === "AbortError")) {
     return "Google's AI didn't answer within 4 minutes (the free tier is very busy right now). Please send it again, or type it for an instant reply.";
   }
@@ -273,14 +323,14 @@ function tooManyAsks(shopId, perMinute = 10) {
 
 // ---------- /api/agent : owner voice notes, bill photos, text ----------
 exports.agent = onRequest(
-  { secrets: [GEMINI_API_KEY], memory: "512MiB", timeoutSeconds: 300, cors: true },
+  { secrets: [GEMINI_API_KEY, ROAR_API_KEY], memory: "512MiB", timeoutSeconds: 300, cors: true },
   async (req, res) => {
     if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
 
     const uid = await getUidFromRequest(req);
     if (!uid) return res.status(401).json({ error: "Please sign in again." });
 
-    const { kind, mimeType, data, text } = req.body || {};
+    const { kind, mimeType, data, text, forceBackup } = req.body || {};
     if (!["audio", "image", "text"].includes(kind)) {
       return res.status(400).json({ error: "kind must be audio, image or text." });
     }
@@ -319,7 +369,9 @@ exports.agent = onRequest(
       if (kind === "text") parts.push({ text: `Owner says: ${text.trim()}` });
       else parts.push({ inlineData: { mimeType, data } });
 
-      const result = await callGemini({ instructions: AGENT_INSTRUCTIONS, parts, schema: AGENT_SCHEMA });
+      const first = await callAI({ instructions: AGENT_INSTRUCTIONS, parts, schema: AGENT_SCHEMA }, { force: forceBackup === true });
+      const result = first.out;
+      let ai = first.ai;
       const heard = String(result.heard || "");
       let actions = cleanActions(result.actions, items, customers);
       let reply = String(result.reply || "");
@@ -337,21 +389,23 @@ exports.agent = onRequest(
           actions = fixed;
           reply = quick.reply;
         } else {
-          const again = await callGemini({
+          const second = await callAI({
             instructions: AGENT_INSTRUCTIONS,
             parts: [
               parts[0],
               { text: `Owner says: ${heard}\n\nYour last answer asked the owner to confirm but had NO actions, so the owner had no Save button. Return the actions now. If information is really missing, set needsClarification to true and ask.` }
             ],
             schema: AGENT_SCHEMA
-          });
+          }, { force: ai === "roar" });
+          const again = second.out;
+          ai = second.ai;
           actions = cleanActions(again.actions, items, customers);
           needsClarification = Boolean(again.needsClarification);
           reply = String(again.reply || reply);
         }
       }
 
-      return res.json({ heard, reply, needsClarification, actions, source: "ai" });
+      return res.json({ heard, reply, needsClarification, actions, source: "ai", ai });
     } catch (err) {
       logger.error("agent failed", err);
       return res.status(500).json({ error: friendlyError(err) });
@@ -361,7 +415,7 @@ exports.agent = onRequest(
 
 // ---------- /api/ask : customer questions on the shop page ----------
 exports.ask = onRequest(
-  { secrets: [GEMINI_API_KEY], memory: "256MiB", timeoutSeconds: 300, cors: true },
+  { secrets: [GEMINI_API_KEY, ROAR_API_KEY], memory: "256MiB", timeoutSeconds: 300, cors: true },
   async (req, res) => {
     if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
 
@@ -385,11 +439,11 @@ exports.ask = onRequest(
         if (tooManyAsks(shopId)) {
           return res.status(429).json({ error: "Too many questions right now. Please try again in a minute." });
         }
-        result = await callGemini({
+        result = (await callAI({
           instructions: ASK_INSTRUCTIONS,
           parts: [{ text: `Shop items:\n${JSON.stringify(items)}\n\nCustomer asks: ${question.trim()}` }],
           schema: ASK_SCHEMA
-        });
+        })).out;
       }
 
       // Missed sale: log it so the owner gets a restock tip
@@ -645,7 +699,7 @@ exports.deleteShop = onRequest(
 // Saving an item never adds a photo by itself. The same search ("samba rice")
 // is shared by every shop through photoCache, so Gemini checks each kind once.
 const photoKeyId = q => q.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80) || "x";
-const geminiPick = req => callGemini(req, "low");
+const geminiPick = async req => (await callAI(req, { level: "low" })).out;
 
 async function autoPhoto(item, q, skip = []) {
   const cacheRef = db.doc(`photoCache/${photoKeyId(q)}`);
@@ -668,7 +722,7 @@ exports.autoPhoto = autoPhoto;
 //   { action: "find", itemId }     look again (after removing, or none found)
 //   { action: "all" }              find photos for every item that has none
 exports.itemPhoto = onRequest(
-  { secrets: [GEMINI_API_KEY], memory: "256MiB", timeoutSeconds: 300, cors: true },
+  { secrets: [GEMINI_API_KEY, ROAR_API_KEY], memory: "256MiB", timeoutSeconds: 300, cors: true },
   async (req, res) => {
     if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
     const uid = await getUidFromRequest(req);
