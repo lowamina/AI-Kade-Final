@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="si">
+<head>
+  <meta charset="utf-8">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#1e7d4f">
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="AI kade">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>My account – AI kade</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Sinhala:wght@400;600;700&display=swap" rel="stylesheet">
+  <link href="css/style.css" rel="stylesheet">
+</head>
+<body class="app">
+
+  <header class="shop-head">
+    <a href="shop.html" class="icon-btn" aria-label="All shops">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    </a>
+    <span class="shop-head-title">My account</span>
+  </header>
+
+  <main class="wrap py-3 d-flex flex-column gap-3">
+    <p id="loading" class="text-secondary text-center mt-4">Loading…</p>
+
+    <!-- signed out -->
+    <section id="signedOut" class="card card-body acct-signin d-none">
+      <h1 class="h4 fw-bold mb-2">Your orders on any phone</h1>
+      <p class="text-secondary mb-3">Sign in to keep your orders, delivery details and favourite shops, on this phone and any other.
+        You can still order without an account.</p>
+      <button id="signInBtn" type="button" class="btn btn-success btn-lg google-btn">
+        <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>
+        Sign in with Google
+      </button>
+      <p id="signInError" class="text-danger small mt-2 mb-0 d-none" role="alert"></p>
+    </section>
+
+    <!-- signed in -->
+    <div id="signedIn" class="d-none d-flex flex-column gap-3">
+      <section class="card card-body acct-me">
+        <div id="meAvatar" class="acct-avatar" aria-hidden="true"></div>
+        <div class="flex-grow-1 min-w-0">
+          <b id="meName" class="d-block text-truncate"></b>
+          <small id="meEmail" class="text-secondary d-block text-truncate"></small>
+        </div>
+        <button id="signOutBtn" type="button" class="btn btn-outline-secondary btn-sm">Sign out</button>
+      </section>
+      <p id="ownerNote" class="owner-note d-none">You also have a shop. <a href="owner.html">Go to my shop</a></p>
+
+      <section class="card card-body">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <h2 class="h6 fw-bold mb-0">My orders</h2>
+          <button id="reloadOrders" type="button" class="btn btn-link btn-sm p-0">Refresh</button>
+        </div>
+        <p id="ordersMsg" class="text-secondary small mb-0">Loading your orders…</p>
+        <div id="ordersList" class="acct-orders"></div>
+      </section>
+
+      <section class="card card-body">
+        <h2 class="h6 fw-bold mb-2">Favourite shops</h2>
+        <p id="favsEmpty" class="text-secondary small mb-0">Tap the heart on a shop's page to add it here.</p>
+        <div id="favsList" class="d-flex flex-column gap-2"></div>
+      </section>
+
+      <form id="detailsForm" class="card card-body gap-3" novalidate>
+        <div>
+          <h2 class="h6 fw-bold mb-1">My details</h2>
+          <small class="text-secondary">Filled in for you at checkout.</small>
+        </div>
+        <div>
+          <label class="form-label small mb-1" for="dName">Name</label>
+          <input id="dName" class="form-control" maxlength="60" autocomplete="name">
+        </div>
+        <div>
+          <label class="form-label small mb-1" for="dPhone">Phone</label>
+          <input id="dPhone" class="form-control" type="tel" inputmode="tel" maxlength="16" autocomplete="tel" placeholder="e.g. 0771234567">
+        </div>
+        <div>
+          <label class="form-label small mb-1" for="dAddress">Delivery address</label>
+          <textarea id="dAddress" class="form-control" rows="2" maxlength="200" autocomplete="street-address"></textarea>
+        </div>
+        <div>
+          <label class="form-label small mb-1" for="dEmail">Email for receipts</label>
+          <input id="dEmail" class="form-control" type="email" inputmode="email" maxlength="120" autocomplete="email">
+        </div>
+        <p id="detailsMsg" class="small mb-0 d-none" role="status"></p>
+        <button id="saveDetails" class="btn btn-success">Save details</button>
+      </form>
+    </div>
+  </main>
+
+  <script type="module" src="js/account.js"></script>
+  <script type="module" src="js/pwa.js"></script>
+</body>
+</html>

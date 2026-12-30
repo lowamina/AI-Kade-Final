@@ -56,6 +56,24 @@ service cloud.firestore {
                 && (d.orderEmail == "" || d.orderEmail.matches("^[^\\s@]+@[^\\s@]+\\.[a-zA-Z]{2,}$"))));
     }
 
+    // Customer accounts (optional, Google sign-in). Only the customer reads or changes it.
+    // Their order list is written by the backend (placeOrder / myOrders) only.
+    match /customers/{uid} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(["name", "phone", "address", "email", "favs", "updatedAt"])
+        && optText(request.resource.data, "name", 60)
+        && optText(request.resource.data, "phone", 20)
+        && optText(request.resource.data, "address", 200)
+        && optText(request.resource.data, "email", 120)
+        && (!("favs" in request.resource.data) || (request.resource.data.favs is list && request.resource.data.favs.size() <= 50));
+
+      match /orders/{orderId} {
+        allow read: if request.auth != null && request.auth.uid == uid;
+        allow write: if false;
+      }
+    }
+
     match /shops/{shopId} {
       allow read: if true;
       allow create, update: if isOwner(shopId)

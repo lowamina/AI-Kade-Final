@@ -5,6 +5,7 @@
 // =====================================================
 import { db, doc, collection, onSnapshot, callApi, esc, rs } from "./firebase.js";
 import { getCart, setQty, clearCart, cartLines, rememberOrder } from "./cart.js";
+import { watchCustomer, currentCustomer, signInCustomer, saveProfile } from "./customer.js";
 
 const $ = id => document.getElementById(id);
 const shopId = new URLSearchParams(location.search).get("shop") || "";
@@ -28,6 +29,30 @@ try {
 } catch { /* ignore */ }
 
 if (!shopId) location.href = "shop.html";
+
+// Signed in: fill in the saved details (empty boxes only) and save the order to the account.
+// Guest: a small offer to sign in. Ordering works the same either way.
+const note = $("acctNote");
+let filledFor = null;
+watchCustomer((user, profile) => {
+  note.classList.remove("d-none");
+  if (!user) {
+    filledFor = null;
+    note.innerHTML = `Ordering as a guest. <button type="button" id="acctSignIn" class="btn btn-link btn-sm p-0 align-baseline">Sign in</button> to keep this order on any phone.`;
+    $("acctSignIn").addEventListener("click", async () => {
+      try { await signInCustomer(); } catch (err) { showError(err.message); }
+    });
+    return;
+  }
+  note.innerHTML = `Signed in as <b>${esc(profile.name || user.displayName || user.email || "you")}</b>. This order is saved to <a href="account.html">your account</a>.`;
+  if (filledFor === user.uid) return;
+  filledFor = user.uid;
+  const fill = (id, v) => { if (v && !$(id).value.trim()) $(id).value = v; };
+  fill("cName", profile.name || user.displayName);
+  fill("cPhone", profile.phone);
+  fill("cAddress", profile.address);
+  fill("cEmail", profile.email || user.email);
+});
 
 onSnapshot(doc(db, "shops", shopId), snap => {
   shop = snap.data() || {};
@@ -151,7 +176,8 @@ form.addEventListener("submit", async e => {
   placeBtn.disabled = true;
   placeBtn.textContent = body.payment === "payhere" ? "Opening PayHere…" : "Placing your order…";
   try {
-    const r = await callApi("placeOrder", body);
+    const r = await callApi("placeOrder", body, { withAuth: !!currentCustomer() });
+    if (currentCustomer()) saveProfile({ name: body.name, phone: body.phone, email: body.email, ...(body.address ? { address: body.address } : {}) }).catch(() => {});
     try { localStorage.setItem("aikade-me", JSON.stringify({ name: body.name, phone: body.phone, address: body.address, email: body.email })); } catch { /* ignore */ }
     clearCart(shopId);
     rememberOrder({ shopId, orderId: r.orderId, code: r.code, total: r.total, shopName: shop.name || "",

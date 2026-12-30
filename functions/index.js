@@ -476,6 +476,22 @@ function tooManyOrders(ip, max = 6, minutes = 10) {
 }
 
 const validShopId = id => typeof id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(id);
+const validOrderId = id => typeof id === "string" && /^[A-Za-z0-9]{15,40}$/.test(id);
+
+// Signed-in customer (optional). Returns the user id, or null for a guest / bad token.
+async function customerUid(req) {
+  const m = String((req.get && req.get("Authorization")) || "").match(/^Bearer (.+)$/);
+  if (!m) return null;
+  try { return (await admin.auth().verifyIdToken(m[1])).uid; } catch { return null; }
+}
+
+// The customer's own list of orders: customers/{uid}/orders/{orderId} (backend writes only)
+function saveToAccount(uid, shopId, orderId, order, shop) {
+  return db.doc(`customers/${uid}/orders/${orderId}`).set({
+    shopId, orderId, code: order.code, total: order.total, shopName: shop.name || "",
+    createdAt: admin.firestore.FieldValue.serverTimestamp()
+  });
+}
 
 exports.placeOrder = onRequest(
   { secrets: [PAYHERE_MERCHANT_SECRET], memory: "256MiB", timeoutSeconds: 60, cors: true },
@@ -497,13 +513,16 @@ exports.placeOrder = onRequest(
       const now = admin.firestore.FieldValue.serverTimestamp();
       const ref = db.collection(`shops/${body.shopId}/orders`).doc();
       const order = { ...result.order, createdAt: now, updatedAt: now };
+      const uid = await customerUid(req);          // signed in → keep it in their account too
+      if (uid) order.customerUid = uid;
       if (order.payment === "payhere") {
         // PayHere only sends back the order id, so remember which shop it belongs to
         await db.doc(`payments/${ref.id}`).set({ shopId: body.shopId, createdAt: now });
       }
       await ref.set(order);
+      if (uid) await saveToAccount(uid, body.shopId, ref.id, order, shop).catch(err => logger.error("saveToAccount failed", err));
 
-      const answer = { orderId: ref.id, code: order.code, total: order.total };
+      const answer = { orderId: ref.id, code: order.code, total: order.total, saved: !!uid };
       if (order.payment === "payhere") answer.payhere = checkoutFields(ref.id, body.shopId, order, shop, payhereConfig());
       return res.json(answer);
     } catch (err) {
@@ -602,6 +621,53 @@ exports.getOrder = onRequest(
     }
   }
 );
+
+// ---------- myOrders : a signed-in customer's orders, on any phone ----------
+// body.claim: orders made on this phone before signing in [{ shopId, orderId }].
+// Each is added to the account if it isn't in someone else's account already.
+const MAX_CLAIM = 20, MAX_LIST = 30;
+exports.myOrders = onRequest(
+  { memory: "256MiB", timeoutSeconds: 30, cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
+    const uid = await customerUid(req);
+    if (!uid) return res.status(401).json({ error: "Please sign in again." });
+    try {
+      const claim = Array.isArray(req.body?.claim) ? req.body.claim.slice(0, MAX_CLAIM) : [];
+      let claimed = 0;
+      for (const c of claim) {
+        if (!c || !validShopId(c.shopId) || !validOrderId(c.orderId)) continue;
+        const ref = db.doc(`shops/${c.shopId}/orders/${c.orderId}`);
+        const snap = await ref.get();
+        if (!snap.exists) continue;
+        const order = snap.data();
+        if (order.customerUid && order.customerUid !== uid) continue;   // someone else's
+        if (!order.customerUid) await ref.update({ customerUid: uid });
+        const shop = (await db.doc(`shops/${c.shopId}`).get()).data() || {};
+        await saveToAccount(uid, c.shopId, c.orderId, order, shop);
+        claimed++;
+      }
+
+      const list = (await db.collection(`customers/${uid}/orders`).get()).docs.map(d => d.data())
+        .sort((a, b) => millis(b.createdAt) - millis(a.createdAt)).slice(0, MAX_LIST);
+      const orders = (await Promise.all(list.map(async o => {
+        const snap = await db.doc(`shops/${o.shopId}/orders/${o.orderId}`).get();
+        if (!snap.exists) return null;                                  // shop deleted it
+        const order = snap.data();
+        if (order.customerUid !== uid) return null;
+        const r = receipt(o.orderId, order, { name: o.shopName });
+        return { shopId: o.shopId, orderId: o.orderId, code: r.code, shopName: o.shopName, status: r.status,
+          paid: r.paid, total: r.total, createdAt: r.createdAt,
+          lines: (order.lines || []).map(l => ({ itemId: l.itemId, name: l.name, qty: l.qty })) };
+      }))).filter(Boolean);
+      return res.json({ orders, claimed });
+    } catch (err) {
+      logger.error("myOrders failed", err);
+      return res.status(500).json({ error: "Could not load your orders. Please try again." });
+    }
+  }
+);
+const millis = t => (t && t.toMillis ? t.toMillis() : t && t.toDate ? t.toDate().getTime() : 0);
 
 // ---------- onNewOrder : phone alert to the owner ----------
 // Runs by itself when placeOrder saves an order. Online (PayHere) orders that

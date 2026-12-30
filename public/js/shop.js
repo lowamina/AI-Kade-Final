@@ -10,6 +10,12 @@ import {
 import { telLink, whatsappLink, directionsLink } from "./shopinfo.js";
 import { itemMatches, findShops, distanceKm, formatKm, walkTime, hasPoint } from "./finder.js";
 import { getCart, setQty, cartLines, myOrders, rememberOrder, forgetOrders } from "./cart.js";
+import { watchCustomer, isFav, toggleFav, signInCustomer, accountOrders, currentCustomer, whenLoaded } from "./customer.js";
+
+// Orders from the customer's account (signed in), else null = this phone's list
+let acctList = null;
+
+const HEART = `<svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.5-9.3C1 8 3.4 4.5 7 4.5c2.1 0 3.6 1.1 5 3 1.4-1.9 2.9-3 5-3 3.6 0 6 3.5 4.5 7.2C19.5 16.4 12 21 12 21z"/></svg>`;
 
 const params = new URLSearchParams(location.search);
 const shopId = params.get("shop");
@@ -83,6 +89,21 @@ function showHome() {
   let itemsReady = false;
 
   input.value = params.get("q") || "";
+
+  // Account button + favourites first + orders from every phone
+  let acctUid = null;
+  watchCustomer((user, profile) => {
+    $("acctLabel").textContent = user ? (profile.name || user.displayName || "My account").split(" ")[0] : "Sign in";
+    $("acctBtn").setAttribute("aria-label", user ? "My account" : "Sign in to your account");
+    const photo = user?.photoURL && /^https:\/\//.test(user.photoURL) ? user.photoURL : "";
+    if (photo) $("acctPic").innerHTML = `<img src="${esc(photo)}" alt="" referrerpolicy="no-referrer">`;
+    render();
+    if ((user?.uid || null) === acctUid) return;
+    acctUid = user?.uid || null;
+    acctList = null;
+    renderMyOrders();
+    if (user) accountOrders().then(list => { if (acctUid === user.uid) { acctList = list; renderMyOrders(); } }).catch(() => {});
+  });
 
   // live shops + live items of every shop
   onSnapshot(collection(db, "shops"), snap => {
@@ -168,6 +189,8 @@ function showHome() {
     history.replaceState(null, "", url);
 
     const { results, soldOutAt } = findShops(shops, itemsByShop, q, here, type);
+    // Favourite shops first (keeps nearest-first inside each group)
+    results.sort((a, b) => isFav(b.shop.id) - isFav(a.shop.id));
     const withItem = results.filter(r => r.matches.length);
     const sorted = here ? "nearest first" : "A to Z";
 
@@ -208,7 +231,9 @@ function orderTag(o) {
 }
 
 function renderMyOrders() {
-  const recent = myOrders();
+  const recent = acctList ? acctList.slice(0, 6) : myOrders();
+  $("clearOrders").classList.toggle("d-none", !!acctList);
+  $("myOrdersTitle").innerHTML = acctList ? `Your orders <a href="account.html" class="small fw-normal">See all</a>` : "Your orders";
   $("myOrders").classList.toggle("d-none", !recent.length);
   $("myOrdersList").innerHTML = recent.map(o => {
     const [label, cls] = orderTag(o);
@@ -223,6 +248,7 @@ function renderMyOrders() {
 
 // Ask the server for the latest status of orders that aren't finished yet
 async function refreshMyOrders() {
+  if (acctList) return;
   const open = myOrders().filter(o => !["done", "cancelled"].includes(o.status)).slice(0, 5);
   if (!open.length) return;
   await Promise.allSettled(open.map(async o => {
@@ -256,7 +282,7 @@ function shopCard({ shop: s, km }) {
   <a class="shop-card" href="${shopLink(s.id)}">
     ${avatarHtml(s, "shop-avatar md")}
     <span class="shop-card-body">
-      <span class="shop-card-name">${esc(s.name)}</span>
+      <span class="shop-card-name">${esc(s.name)}${isFav(s.id) ? `<span class="fav-mark" title="Favourite shop" aria-label="Favourite">♥</span>` : ""}</span>
       ${sub ? `<span class="shop-card-sub">${esc(sub)}</span>` : ""}
       ${s.description ? `<span class="shop-card-desc">${esc(s.description)}</span>` : ""}
       ${openBadge(s)}
@@ -302,6 +328,32 @@ function itemCard({ shop: s, km, matches }, q) {
 // =====================================================
 function showShop(id) {
   $("shopView").classList.remove("d-none");
+
+  // Favourite heart (needs an account; asks to sign in the first time)
+  const fav = $("favShop");
+  watchCustomer(() => {
+    const on = isFav(id);
+    fav.classList.toggle("on", on);
+    fav.setAttribute("aria-pressed", on);
+    fav.setAttribute("aria-label", on ? "Remove from favourite shops" : "Add to favourite shops");
+  });
+  fav.addEventListener("click", async () => {
+    fav.disabled = true;
+    try {
+      if (!currentCustomer()) {
+        if (!confirm("Sign in with Google to save your favourite shops? You can still order without signing in.")) return;
+        if (!(await signInCustomer())) return;
+        await whenLoaded();
+        if (isFav(id)) return showToast("Already in your favourite shops");
+      }
+      const on = await toggleFav(id);
+      showToast(on ? "Added to your favourite shops" : "Removed from favourites");
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      fav.disabled = false;
+    }
+  });
   const list = $("itemList");
   const search = $("search");
   const empty = $("empty");
