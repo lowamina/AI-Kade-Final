@@ -10,6 +10,7 @@ import {
 import { telLink, whatsappLink, directionsLink } from "./shopinfo.js";
 import { itemMatches, findShops, distanceKm, formatKm, walkTime, hasPoint } from "./finder.js";
 import { getCart, setQty, cartLines, myOrders, rememberOrder, forgetOrders } from "./cart.js";
+import { initGetApp } from "./getapp.js";
 import { watchCustomer, isFav, toggleFav, signInCustomer, accountOrders, currentCustomer, whenLoaded } from "./customer.js";
 
 // Orders from the customer's account (signed in), else null = this phone's list
@@ -89,6 +90,7 @@ function showHome() {
   let itemsReady = false;
 
   input.value = params.get("q") || "";
+  initGetApp();
 
   // Account button + favourites first + orders from every phone
   let acctUid = null;

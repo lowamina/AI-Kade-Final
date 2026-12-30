@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <link rel="manifest" href="/manifest.webmanifest">
   <meta name="theme-color" content="#1e7d4f">
-  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
-  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/shop-favicon-32.png">
+  <link rel="apple-touch-icon" href="/icons/shop-apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -58,6 +58,17 @@
           <button id="clearOrders" type="button" class="btn btn-link btn-sm text-secondary p-0">Clear</button>
         </div>
         <div id="myOrdersList" class="my-orders-list"></div>
+      </section>
+      <section id="getApp" class="get-app d-none" aria-label="Get the AI kade app">
+        <img src="/icons/shop-icon-192.png" alt="" width="48" height="48">
+        <div class="get-app-text">
+          <b>Get the AI kade app</b>
+          <small id="getAppSub">Find shops and track your orders from your home screen.</small>
+        </div>
+        <button id="getAppBtn" type="button" class="btn btn-success btn-sm">Install</button>
+        <button id="getAppClose" type="button" class="get-app-close" aria-label="Not now">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
       </section>
       <div id="typeChips" class="chips" role="group" aria-label="Shop type"></div>
       <div class="list-head">

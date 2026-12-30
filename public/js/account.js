@@ -6,6 +6,9 @@
 import { db, doc, getDoc, esc, rs } from "./firebase.js";
 import { watchCustomer, signInCustomer, signOutCustomer, saveProfile, toggleFav, accountOrders } from "./customer.js";
 import { setQty, clearCart, rememberOrder } from "./cart.js";
+import { initGetApp } from "./getapp.js";
+
+initGetApp({ dismissible: false });
 
 const $ = id => document.getElementById(id);
 const show = (id, on) => $(id).classList.toggle("d-none", !on);
