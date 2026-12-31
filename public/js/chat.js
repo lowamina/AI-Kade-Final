@@ -7,6 +7,7 @@ import {
   db, doc, writeBatch, increment, serverTimestamp, callApi, esc, rs, slug
 } from "./firebase.js";
 import { audioToWav, imageToJpeg } from "./media.js";
+import { talkbackOn, setTalkback, canTalk, say, stopTalking } from "./talkback.js";
 import { getItems } from "./stock.js";
 import { getCustomers, balanceOf, nayaEntryWrite, resolveCustomer, newCustomer, existingCustomer } from "./naya.js";
 
@@ -35,7 +36,44 @@ export function initChat(uid) {
   // "Ask your shop": tap a question, or ask anything about sales, stock and naya
   const QUESTIONS = ["අද විකුණුම් කීයද?", "What's running low?", "Who owes me the most naya?", "මේ සතියේ වැඩියෙන්ම විකුණුනේ මොනවද?"];
   const chips = addBubble(`<small class="text-muted d-block mb-2">Ask about your shop:</small>
-    <div class="ask-chips">${QUESTIONS.map(q => `<button type="button" class="ask-chip">${esc(q)}</button>`).join("")}</div>`, "agent ask-bubble");
+    <div class="ask-chips">${QUESTIONS.map(q => `<button type="button" class="ask-chip">${esc(q)}</button>`).join("")}</div>
+    ${canTalk() ? `<button type="button" id="talkToggle" class="talk-toggle" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg><span></span></button>` : ""}`, "agent ask-bubble");
+
+  // ---------- Talk back (owner's choice; off unless they turn it on) ----------
+  let warnedVoice = false;
+  const toggle = document.getElementById("talkToggle");
+  function showTalk() {
+    if (!toggle) return;
+    const on = talkbackOn();
+    toggle.classList.toggle("on", on);
+    toggle.setAttribute("aria-pressed", on);
+    toggle.querySelector("span").textContent = on ? "Talk back is on: replies are read aloud" : "Talk back: read replies aloud";
+  }
+  toggle?.addEventListener("click", () => {
+    const on = !talkbackOn();
+    setTalkback(on);
+    showTalk();
+    if (on) speakReply("ආයුබෝවන්! මම උත්තර කියවලා දෙන්නම්.");
+  });
+  showTalk();
+  async function speakReply(text) {
+    if (!talkbackOn()) return;
+    const r = await say(text);
+    if (r.missingVoice && !warnedVoice) {
+      warnedVoice = true;
+      addBubble(`🔊 This phone has no ${r.lang === "si" ? "Sinhala" : "Tamil"} voice yet, so the reply may sound wrong.
+        On Android: Settings → Text-to-speech → Speech Services by Google → install ${r.lang === "si" ? "Sinhala" : "Tamil"}.`, "agent");
+    }
+  }
+  // 🔊 on a reply plays it again
+  chat.addEventListener("click", e => {
+    const b = e.target.closest(".say-again");
+    if (!b) return;
+    const text = b.dataset.say || "";
+    talkbackOn() ? speakReply(text) : say(text);
+  });
+  const sayBtn = text => canTalk() ? `<button type="button" class="say-again" data-say="${esc(text)}" aria-label="Read this reply aloud"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>` : "";
+
   chips.addEventListener("click", e => {
     const b = e.target.closest(".ask-chip");
     if (!b || busy) return;
@@ -142,6 +180,7 @@ export function initChat(uid) {
     starting = true;
     cancelled = false;
     try {
+      stopTalking();                     // don't record the phone talking
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     } catch {
       starting = false;
@@ -313,7 +352,8 @@ export function initChat(uid) {
     if (question) {
       addBubble(`
         ${heard ? `<small class="text-muted d-block">I heard: “${esc(heard)}”</small>` : ""}
-        <span class="answer-mark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>${esc(reply)}${aiTag(ai)}`, "agent answer");
+        <span class="answer-mark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>${esc(reply)}${aiTag(ai)}${sayBtn(reply)}`, "agent answer");
+      speakReply(reply);
       return;
     }
     for (const a of actions) {
@@ -333,7 +373,8 @@ export function initChat(uid) {
       : "";
     const bubble = addBubble(`
       ${heard ? `<small class="text-muted d-block">${source === "quick" ? "⚡ " : ""}I heard: “${esc(heard)}”</small>` : ""}
-      ${esc(reply)}${list}${aiTag(ai)}`, "agent");
+      ${esc(reply)}${list}${aiTag(ai)}${sayBtn(reply)}`, "agent");
+    speakReply(reply);
 
     if (!actions.length) return;
     const box = bubble.querySelector(".actions");

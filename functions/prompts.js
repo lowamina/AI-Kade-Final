@@ -342,4 +342,50 @@ const REMINDER_SCHEMA = {
   required: ["message"]
 };
 
-module.exports = { AGENT_INSTRUCTIONS, AGENT_SCHEMA, ASK_INSTRUCTIONS, ASK_SCHEMA, REMINDER_INSTRUCTIONS, REMINDER_SCHEMA };
+// SHOPPER → customer voice search and the smart shopping list
+const SHOPPER_INSTRUCTIONS = `
+You help CUSTOMERS of small Sri Lankan shops find groceries and daily goods.
+They speak or type in Sinhala, Tamil, English or Singlish/Tanglish, for example
+"mata sini kilo 2i pan 1i parippu gram 500i ona", "ala tiyena kade kohenda", "பால் 1 லிட்டர்".
+
+Return JSON:
+- "heard": what they said, written as they said it (for audio: your transcription). One line.
+- "items": every product they want, in the order said. For each:
+  - "name": the product's common ENGLISH name, singular, lower case ("sugar", "bread",
+    "dhal", "potato", "coconut oil", "egg", "milk powder", "soap").
+  - "local": the word they used, as said ("sini", "පාන්", "பால்"), or null.
+  - "qty": the number they want, or null if not said.
+  - "unit": "kg", "g", "l", "ml" or "pcs", or null if not said ("kilo" = kg, "gram" = g,
+    "liter"/"litre" = l, a count of things like "pan 2" = pcs).
+- "query": for a search box, the one or two most important words of what they want
+  (the English product name if one product, else the first product). Empty if none.
+
+Rules: only products a shop sells (no services, no questions). Never invent products
+they did not ask for. Do not answer questions or chat: just fill the JSON.
+
+${VOCABULARY}
+`.trim();
+
+const SHOPPER_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    heard: { type: "STRING" },
+    query: { type: "STRING" },
+    items: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          name: { type: "STRING" },
+          local: { type: "STRING", nullable: true },
+          qty: { type: "NUMBER", nullable: true },
+          unit: { type: "STRING", nullable: true, enum: ["kg", "g", "l", "ml", "pcs"] }
+        },
+        required: ["name"]
+      }
+    }
+  },
+  required: ["heard", "query", "items"]
+};
+
+module.exports = { AGENT_INSTRUCTIONS, AGENT_SCHEMA, ASK_INSTRUCTIONS, ASK_SCHEMA, REMINDER_INSTRUCTIONS, REMINDER_SCHEMA, SHOPPER_INSTRUCTIONS, SHOPPER_SCHEMA };

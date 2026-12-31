@@ -29,7 +29,7 @@ const { onDocumentCreated, onDocumentUpdated } = require("firebase-functions/v2/
 const { defineSecret, defineString } = require("firebase-functions/params");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
-const { AGENT_INSTRUCTIONS, AGENT_SCHEMA, ASK_INSTRUCTIONS, ASK_SCHEMA, REMINDER_INSTRUCTIONS, REMINDER_SCHEMA } = require("./prompts");
+const { AGENT_INSTRUCTIONS, AGENT_SCHEMA, ASK_INSTRUCTIONS, ASK_SCHEMA, REMINDER_INSTRUCTIONS, REMINDER_SCHEMA, SHOPPER_INSTRUCTIONS, SHOPPER_SCHEMA } = require("./prompts");
 const { shopSummary, balanceOf } = require("./insights");
 const { quickUnderstand, quickAsk, quickOpenClose, slug } = require("./quick");
 const { checkOrder, receipt } = require("./orders");
@@ -483,6 +483,63 @@ exports.nayaReminder = onRequest(
     } catch (err) {
       logger.error("nayaReminder failed", err);
       return res.status(500).json({ error: "Could not write the reminder. Please try again." });
+    }
+  }
+);
+
+// ---------- /api/shopper : customer voice search + smart shopping list ----------
+// body: { kind: "text" | "audio", text?, mimeType?, data? }
+//   → { heard, query, items: [{ name, local, qty, unit }], ai }
+// Public (customers don't sign in), so: short input, small voice notes, and a limit per person.
+const MAX_SHOPPER_AUDIO = 2 * 1024 * 1024;     // base64 of about 45 s of 16 kHz speech
+const UNITS = ["kg", "g", "l", "ml", "pcs"];
+function cleanShopper(r) {
+  const items = (Array.isArray(r?.items) ? r.items : []).slice(0, 20).map(i => ({
+    name: String(i?.name || "").trim().toLowerCase().slice(0, 40),
+    local: typeof i?.local === "string" && i.local.trim() ? i.local.trim().slice(0, 40) : null,
+    qty: Number(i?.qty) > 0 && Number(i.qty) <= 1000 ? Math.round(Number(i.qty) * 100) / 100 : null,
+    unit: UNITS.includes(i?.unit) ? i.unit : null
+  })).filter(i => i.name);
+  return { heard: String(r?.heard || "").slice(0, 300), query: String(r?.query || items[0]?.name || "").trim().slice(0, 40), items };
+}
+// Typed list without AI (backup): "sini 2kg, pan 1, parippu 500g"
+function splitList(text) {
+  const items = String(text).split(/[,\n;]+| and | saha | ha /i).map(p => p.trim()).filter(Boolean).slice(0, 20).map(p => {
+    const m = p.match(/(\d+(?:\.\d+)?)\s*(kg|kilo|g|gram|l|litre|liter|ml|pcs)?/i);
+    const unit = m && m[2] ? ({ kilo: "kg", gram: "g", litre: "l", liter: "l" }[m[2].toLowerCase()] || m[2].toLowerCase()) : null;
+    const name = p.replace(/(\d+(?:\.\d+)?)\s*(kg|kilo|g|gram|l|litre|liter|ml|pcs)?/i, " ").replace(/\s+/g, " ").trim().toLowerCase();
+    return { name: name.slice(0, 40), local: name.slice(0, 40) || null, qty: m ? Number(m[1]) : null, unit: UNITS.includes(unit) ? unit : null };
+  }).filter(i => i.name);
+  return { heard: String(text).slice(0, 300), query: items[0]?.name || "", items };
+}
+exports.shopper = onRequest(
+  { secrets: [GEMINI_API_KEY, ROAR_API_KEY], memory: "256MiB", timeoutSeconds: 120, cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
+    const { kind, text, mimeType, data } = req.body || {};
+    if (kind === "text") {
+      if (typeof text !== "string" || !text.trim() || text.length > 400) return res.status(400).json({ error: "Type your list (up to 400 characters)." });
+    } else if (kind === "audio") {
+      if (!ALLOWED_AUDIO.includes(mimeType)) return res.status(400).json({ error: `Unsupported file type: ${mimeType}` });
+      if (typeof data !== "string" || !data || data.length > MAX_SHOPPER_AUDIO) return res.status(400).json({ error: "The voice note is too long. Please keep it under 30 seconds." });
+    } else {
+      return res.status(400).json({ error: "kind must be text or audio." });
+    }
+    const who = String(req.ip || req.get?.("x-forwarded-for") || "anon").split(",")[0];
+    if (tooManyAsks("shopper:" + who, 8)) {
+      if (kind === "text") return res.json({ ...splitList(text), ai: null });
+      return res.status(429).json({ error: "Too many voice searches right now. Please try again in a minute." });
+    }
+    try {
+      const parts = kind === "text" ? [{ text: `Customer typed: ${text.trim()}` }] : [{ text: "Customer voice note:" }, { inlineData: { mimeType, data } }];
+      const r = await callAI({ instructions: SHOPPER_INSTRUCTIONS, parts, schema: SHOPPER_SCHEMA }, { level: "low" });
+      const out = cleanShopper(r.out);
+      if (kind === "text" && !out.items.length) return res.json({ ...splitList(text), ai: null });
+      return res.json({ ...out, ai: r.ai });
+    } catch (err) {
+      logger.warn("shopper AI failed", { reason: String(err.message || err).slice(0, 200) });
+      if (kind === "text") return res.json({ ...splitList(text), ai: null });   // typed lists still work
+      return res.status(500).json({ error: friendlyError(err) });
     }
   }
 );

@@ -665,3 +665,65 @@ body.landing {
 /* ---------- Naya reminder ---------- */
 .remind-box { background: #f6faf7; border: 1px solid #d3e7da; border-radius: 12px; padding: 12px; }
 .remind { display: inline-flex; align-items: center; gap: 6px; }
+
+/* ---------- Customer voice search ---------- */
+.voice-btn {
+  --level: 0;
+  flex: none; position: relative; width: 44px; height: 42px; border: 0; border-radius: 10px;
+  background: #e7f3ec; color: var(--k-green); display: grid; place-items: center;
+}
+.voice-btn:hover { background: #d8ecdf; }
+.voice-btn.on { background: #d93f3f; color: #fff; }
+.voice-btn.on::after {
+  content: ""; position: absolute; inset: -4px; border-radius: 13px; border: 3px solid rgba(217, 63, 63, .45);
+  transform: scale(calc(1 + var(--level) * .25)); transition: transform .08s linear;
+}
+.voice-btn.busy { opacity: .6; }
+.voice-heard { margin: 10px 2px 0; font-size: 14px; color: #fff; background: rgba(0, 0, 0, .18); border-radius: 10px; padding: 8px 12px; }
+.voice-heard.bad { background: #fff1f1; color: #9b1c1c; }
+@media (prefers-reduced-motion: reduce) { .voice-btn.on::after { transform: none; transition: none; } }
+
+/* ---------- Smart shopping list ---------- */
+.list-card { background: #fff; border: 1px solid #cfe5d8; border-radius: 16px; margin-bottom: 14px; overflow: hidden; }
+.list-open { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 0; background: none; text-align: left; color: var(--k-ink); }
+.list-icon { width: 44px; height: 44px; border-radius: 12px; background: var(--k-green); color: #fff; display: grid; place-items: center; flex: none; }
+.list-open-text { flex: 1; min-width: 0; }
+.list-open-text b { display: block; font-size: 15px; }
+.list-open-text small { display: block; color: var(--k-muted); font-size: 13px; line-height: 1.35; }
+.list-chev { flex: none; color: var(--k-muted); transition: transform .15s; }
+.list-card.open .list-chev { transform: rotate(90deg); }
+.list-panel { padding: 0 14px 14px; }
+.list-input { display: flex; gap: 8px; align-items: flex-start; }
+.list-input textarea { flex: 1; }
+.list-mic { height: 44px; }
+#listMsg { color: var(--k-muted); }
+#listMsg.bad { color: #b42318; }
+.list-result { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.plan-card { border: 1px solid var(--k-line); border-radius: 14px; padding: 12px; }
+.plan-card.top { border-color: #8cc8a6; background: #f6fbf8; }
+.plan-card.split { border-color: #f3d58a; background: #fffbf0; }
+.plan-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.plan-head small { display: block; color: var(--k-muted); font-size: 13px; }
+.plan-badge { background: var(--k-green); color: #fff; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
+.plan-lines { list-style: none; margin: 8px 0; padding: 0; font-size: 14px; }
+.plan-lines li { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-top: 1px dashed var(--k-line); }
+.plan-lines li:first-child { border-top: 0; }
+.plan-lines small { color: var(--k-muted); }
+.plan-missing { font-size: 13px; color: #9a5b00; margin: 0 0 8px; }
+.plan-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; flex-wrap: wrap; }
+.plan-group { border-top: 1px solid #f3e2b3; padding-top: 8px; margin-top: 8px; }
+.plan-group-head { display: flex; align-items: center; gap: 8px; }
+.plan-group-head small { flex: 1; color: var(--k-muted); }
+
+/* ---------- Talk back (owner chat) ---------- */
+.talk-toggle {
+  display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; min-height: 40px;
+  border: 1px solid var(--k-field); background: #fff; color: var(--k-ink); border-radius: 999px;
+  padding: 6px 14px; font-size: 14px; font-weight: 600;
+}
+.talk-toggle.on { background: var(--k-green); border-color: var(--k-green); color: #fff; }
+.say-again {
+  display: inline-grid; place-items: center; width: 32px; height: 32px; margin-left: 6px; vertical-align: middle;
+  border: 1px solid var(--k-line); background: #fff; color: var(--k-green); border-radius: 50%;
+}
+.say-again:hover { background: #eef6f1; }

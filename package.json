@@ -3,7 +3,7 @@
   "private": true,
   "description": "AI kade - your kade, online. Just send a voice note.",
   "scripts": {
-    "test": "node tests/quick.test.js && node tests/backend.test.js && node tests/names.test.js && node tests/finder.test.js && node tests/orders.test.js && node tests/alerts.test.js && node tests/payments.test.js && node tests/photos.test.js && node tests/roar.test.js && node tests/accounts.test.js && node tests/insights.test.js",
+    "test": "node tests/quick.test.js && node tests/backend.test.js && node tests/names.test.js && node tests/finder.test.js && node tests/orders.test.js && node tests/alerts.test.js && node tests/payments.test.js && node tests/photos.test.js && node tests/roar.test.js && node tests/accounts.test.js && node tests/insights.test.js && node tests/shopper.test.js",
     "start": "firebase emulators:start --import=./emulator-data --export-on-exit",
     "deploy": "firebase deploy",
     "speedtest": "node tools/test-gemini.js"

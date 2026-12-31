@@ -11,6 +11,8 @@ import { telLink, whatsappLink, directionsLink } from "./shopinfo.js";
 import { itemMatches, findShops, distanceKm, formatKm, walkTime, hasPoint } from "./finder.js";
 import { getCart, setQty, cartLines, myOrders, rememberOrder, forgetOrders } from "./cart.js";
 import { initGetApp } from "./getapp.js";
+import { planList } from "./shoplist.js";
+import { startVoice, canRecord } from "./voicerec.js";
 import { watchCustomer, isFav, toggleFav, signInCustomer, accountOrders, currentCustomer, whenLoaded } from "./customer.js";
 
 // Orders from the customer's account (signed in), else null = this phone's list
@@ -146,6 +148,159 @@ function showHome() {
   input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(render, 150); });
   $("homeSearchForm").addEventListener("submit", e => { e.preventDefault(); input.blur(); render(); });
   clear.addEventListener("click", () => { input.value = ""; input.focus(); render(); });
+
+  // ---------- voice search (customers) ----------
+  const voiceBtn = $("voiceBtn");
+  const heardLine = $("voiceHeard");
+  let rec = null;
+  if (!canRecord()) voiceBtn.classList.add("d-none");
+  function micState(btn, on, busy = false) {
+    btn.classList.toggle("on", on);
+    btn.classList.toggle("busy", busy);
+    btn.setAttribute("aria-pressed", on);
+    btn.disabled = busy;
+  }
+  const say = (el, text, bad = false) => {
+    el.textContent = text;
+    el.classList.toggle("d-none", !text);
+    el.classList.toggle("bad", bad);
+  };
+  async function voiceSearch() {
+    if (rec) {                                    // second tap: stop and search
+      const r = rec; rec = null;
+      micState(voiceBtn, false, true);
+      say(heardLine, "Listening done. Finding it…");
+      try {
+        const audio = await r.stop();
+        const out = await callApi("shopper", { kind: "audio", ...audio });
+        if (out.items.length > 1) {               // a whole list: use the shopping list
+          openList(true);
+          $("listText").value = out.items.map(i => [i.local || i.name, i.qty ? `${i.qty}${i.unit && i.unit !== "pcs" ? " " + i.unit : ""}` : ""].join(" ").trim()).join(", ");
+          say(heardLine, `I heard: “${out.heard}”. That's a list, so here are the best shops for it.`);
+          showPlan(out.items);
+        } else {
+          input.value = out.query || out.heard || "";
+          say(heardLine, out.heard ? `I heard: “${out.heard}”` : "");
+          render();
+        }
+      } catch (err) {
+        say(heardLine, err.message, true);
+      }
+      micState(voiceBtn, false);
+      return;
+    }
+    try {
+      rec = await startVoice({ maxMs: 12000, onLevel: v => voiceBtn.style.setProperty("--level", v), onAutoStop: voiceSearch });
+      micState(voiceBtn, true);
+      say(heardLine, "Listening… say an item, like “ala kilo ekak” or “பால்”. Tap the mic again when done.");
+    } catch (err) {
+      rec = null;
+      say(heardLine, err.message, true);
+    }
+  }
+  voiceBtn.addEventListener("click", voiceSearch);
+
+  // ---------- smart shopping list ----------
+  const listPanel = $("listPanel");
+  function openList(on) {
+    listPanel.classList.toggle("d-none", !on);
+    $("listCard").classList.toggle("open", on);
+    $("listOpen").setAttribute("aria-expanded", on);
+    if (on && !$("listText").value) setTimeout(() => $("listText").focus(), 50);
+  }
+  $("listOpen").addEventListener("click", () => openList(listPanel.classList.contains("d-none")));
+  $("listClose").addEventListener("click", () => openList(false));
+  const listMsg = (t, bad = false) => say($("listMsg"), t, bad);
+
+  $("listGo").addEventListener("click", async () => {
+    const text = $("listText").value.trim();
+    if (!text) return listMsg("Type or say what you need first.", true);
+    $("listGo").disabled = true;
+    listMsg("Reading your list…");
+    try {
+      const out = await callApi("shopper", { kind: "text", text });
+      showPlan(out.items);
+    } catch (err) {
+      listMsg(err.message, true);
+    }
+    $("listGo").disabled = false;
+  });
+
+  let listRec = null;
+  $("listMic").addEventListener("click", async () => {
+    const btn = $("listMic");
+    if (listRec) {
+      const r = listRec; listRec = null;
+      micState(btn, false, true);
+      listMsg("Reading your list…");
+      try {
+        const out = await callApi("shopper", { kind: "audio", ...(await r.stop()) });
+        $("listText").value = out.heard || "";
+        showPlan(out.items);
+      } catch (err) {
+        listMsg(err.message, true);
+      }
+      micState(btn, false);
+      return;
+    }
+    try {
+      listRec = await startVoice({ maxMs: 30000, onLevel: v => btn.style.setProperty("--level", v), onAutoStop: () => btn.click() });
+      micState(btn, true);
+      listMsg("Listening… say your whole list. Tap the mic again when done.");
+    } catch (err) {
+      listRec = null;
+      listMsg(err.message, true);
+    }
+  });
+
+  let plan = null;
+  const amountText = w => w.qty ? ` · ${w.qty}${w.unit && w.unit !== "pcs" ? " " + w.unit : ""}` : "";
+  const kmText = km => km === null || km === undefined ? "" : ` · ${formatKm(km)}`;
+  function linesHtml(lines) {
+    return `<ul class="plan-lines">${lines.map(l => `
+      <li><span>${esc(l.item.name)}${l.item.unit ? ` <small>${esc(l.item.unit)}</small>` : ""} × ${l.qty}</span>
+      <b>${l.total === null ? "Ask price" : rs(l.total)}</b></li>`).join("")}</ul>`;
+  }
+  function showPlan(wants) {
+    if (!wants.length) { $("listResult").innerHTML = ""; return listMsg("I couldn't find any products in that. Try “sini 1kg, pan 2”.", true); }
+    plan = planList(wants, shops, itemsByShop, here);
+    listMsg(`Your list: ${plan.wants.map(w => (w.local || w.name) + amountText(w)).join(", ")}`);
+    if (!plan.best.length) { $("listResult").innerHTML = `<p class="empty-box">None of the shops on AI kade have these right now.</p>`; return; }
+    const card = (p, i) => `
+      <article class="plan-card ${i === 0 ? "top" : ""}">
+        <div class="plan-head">
+          <div><b>${esc(p.shop.name)}</b><small>${p.found.length} of ${plan.wants.length} items${kmText(p.km)}${p.shop.open === false ? " · Closed now" : ""}</small></div>
+          ${i === 0 ? `<span class="plan-badge">Best shop</span>` : ""}
+        </div>
+        ${linesHtml(p.found)}
+        ${p.missing.length ? `<p class="plan-missing">Not here: ${p.missing.map(w => esc(w.local || w.name)).join(", ")}</p>` : ""}
+        <div class="plan-foot"><span>Total <b>${rs(p.total)}</b>${p.priced ? "" : " + items without a price"}</span>
+          <button type="button" class="btn btn-success btn-sm" data-plan="best" data-i="${i}">Add ${p.found.length} to cart</button></div>
+      </article>`;
+    const s = plan.split;
+    const splitHtml = s.worthIt ? `
+      <article class="plan-card split">
+        <div class="plan-head"><div><b>Cheapest across ${s.byShop.length} shops</b>
+          <small>${s.lines.length} of ${plan.wants.length} items · ${rs(s.total)} in all</small></div></div>
+        ${s.byShop.map((g, gi) => `
+          <div class="plan-group">
+            <div class="plan-group-head"><b>${esc(g.shop.name)}</b><small>${kmText(g.km).replace(" · ", "")}</small>
+              <button type="button" class="btn btn-outline-success btn-sm" data-plan="split" data-i="${gi}">Add ${g.lines.length} to cart</button></div>
+            ${linesHtml(g.lines)}
+          </div>`).join("")}
+      </article>` : "";
+    $("listResult").innerHTML = card(plan.best[0], 0) + splitHtml + plan.best.slice(1).map((p, i) => card(p, i + 1)).join("");
+  }
+  $("listResult").addEventListener("click", e => {
+    const b = e.target.closest("[data-plan]");
+    if (!b || !plan) return;
+    const group = b.dataset.plan === "best" ? plan.best[Number(b.dataset.i)] : plan.split.byShop[Number(b.dataset.i)];
+    const lines = group.found || group.lines;
+    const cart = getCart(group.shop.id);
+    for (const l of lines) setQty(group.shop.id, l.item.id, (cart[l.item.id] || 0) + l.qty);
+    b.textContent = "Added ✓";
+    showToast(`Added ${lines.length} item${lines.length === 1 ? "" : "s"} to ${group.shop.name}'s cart`, `checkout.html?shop=${encodeURIComponent(group.shop.id)}`);
+  });
 
   // Add from the search results, without opening the shop
   $("shopCards").addEventListener("click", e => {
