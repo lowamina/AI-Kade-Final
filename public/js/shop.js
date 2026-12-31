@@ -93,6 +93,11 @@ function showHome() {
 
   input.value = params.get("q") || "";
   initGetApp();
+  const askHome = setupAsk("home", {
+    title: q => `Can't find “${q}”?`,
+    sub: t => `Ask ${t.map(x => x.name).join(", ")} to stock it. Shops see how many people want it.`,
+    button: t => `Ask ${t.length === 1 ? t[0].name : t.length + " shops"} to stock it`
+  });
 
   // Account button + favourites first + orders from every phone
   let acctUid = null;
@@ -373,11 +378,68 @@ function showHome() {
     empty.textContent = !shops.length ? "No shops yet."
       : q ? "No shop has this in stock right now. Try another word, like “potatoes” or “ala”." : "No shops of this type yet.";
 
+    // Nobody has it in stock → let the customer ask nearby shops to stock it
+    let targets = [];
+    if (q && !withItem.length && itemsReady) {
+      const open = shops.filter(s => !s.hidden);
+      const near = here ? [...open].sort((a, b) => (distanceKm(here, a) ?? 1e9) - (distanceKm(here, b) ?? 1e9)) : open;
+      targets = [...soldOutAt, ...near].filter((s, i, a) => a.findIndex(x => x.id === s.id) === i).slice(0, here ? 3 : 5);
+    }
+    askHome(q, targets.map(s => ({ id: s.id, name: s.name })));
+
     const note = $("soldOutNote");
     note.classList.toggle("d-none", !q || !soldOutAt.length);
     note.textContent = soldOutAt.length
       ? `${soldOutAt.map(s => s.name).join(", ")} ${soldOutAt.length === 1 ? "has" : "have"} it, but it's out of stock now.` : "";
   }
+}
+
+// ---------- "Ask shops to stock it" (search found nothing) ----------
+// update(q, targets): show the box for item q, sent to targets [{ id, name }]
+const ASKED = "aikade-asked";
+function setupAsk(pre, words) {
+  const box = $(pre + "Ask"), btn = $(pre + "AskBtn"), msg = $(pre + "AskMsg");
+  let how = "once", item = "", targets = [];
+  const keyOf = () => `${item.toLowerCase()}|${targets.map(t => t.id).sort().join(",")}`;
+  const asked = () => { try { return JSON.parse(localStorage.getItem(ASKED) || "{}"); } catch { return {}; } };
+  const sentToday = () => (Date.now() - (asked()[keyOf()] || 0)) < 86400000;
+  box.addEventListener("click", e => {
+    const chip = e.target.closest("[data-how]");
+    if (!chip) return;
+    how = chip.dataset.how;
+    box.querySelectorAll("[data-how]").forEach(c => { c.classList.toggle("active", c === chip); c.setAttribute("aria-pressed", c === chip); });
+  });
+  function paint() {
+    const sent = sentToday();
+    btn.disabled = sent;
+    btn.textContent = sent ? "Request sent ✓" : words.button(targets);
+  }
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    msg.classList.add("d-none");
+    try {
+      const r = await callApi("requestItem", { shopIds: targets.map(t => t.id), item, how });
+      const all = asked(); all[keyOf()] = Date.now();
+      try { localStorage.setItem(ASKED, JSON.stringify(all)); } catch { /* ignore */ }
+      msg.textContent = `Sent. ${r.shops.join(", ")} will see that people want ${r.item}.`;
+      msg.className = "small mt-2 mb-0 text-success";
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.className = "small mt-2 mb-0 text-danger";
+    }
+    paint();
+  });
+  return function update(q, list) {
+    item = (q || "").trim().slice(0, 60);
+    targets = list || [];
+    const show = item.length >= 2 && targets.length > 0;
+    box.classList.toggle("d-none", !show);
+    if (!show) return;
+    $(pre + "AskTitle").textContent = words.title(item);
+    $(pre + "AskSub").textContent = words.sub(targets);
+    msg.classList.add("d-none");
+    paint();
+  };
 }
 
 // ---------- "Your orders" on the customer home ----------
@@ -514,6 +576,11 @@ function showShop(id) {
   const list = $("itemList");
   const search = $("search");
   const empty = $("empty");
+  const askShop = setupAsk("shop", {
+    title: q => `Not here: “${q}”`,
+    sub: t => `Ask ${t[0].name} to add it. The owner sees what customers want.`,
+    button: t => `Ask ${t[0].name} to add it`
+  });
   let items = [];
   let shop = {};
   let here = null;
@@ -582,6 +649,7 @@ function showShop(id) {
     const closed = shop.open === false;
     $("itemCount").textContent = `${items.length} item${items.length === 1 ? "" : "s"}`;
     empty.classList.toggle("d-none", shown.length > 0);
+    askShop(shown.length || !items.length ? "" : q, [{ id, name: shop.name || "this shop" }]);
     list.innerHTML = shown.map(i => {
       const inStock = i.inStock !== false;
       const canBuy = inStock && typeof i.price === "number" && !closed;

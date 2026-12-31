@@ -105,6 +105,16 @@
       </div>
       <div id="shopCards" class="shop-cards" aria-live="polite"></div>
       <p id="soldOutNote" class="text-secondary small text-center mt-3 d-none"></p>
+      <section id="homeAsk" class="ask-stock d-none" aria-label="Ask shops to stock this item">
+          <p class="mb-2"><b id="homeAskTitle"></b><span id="homeAskSub" class="d-block small text-secondary"></span></p>
+          <div class="d-flex flex-wrap gap-2 mb-2" role="group" aria-label="How often do you need it?">
+            <button type="button" class="chip active" data-how="once" aria-pressed="true">Just once</button>
+            <button type="button" class="chip" data-how="weekly" aria-pressed="false">Every week</button>
+            <button type="button" class="chip" data-how="monthly" aria-pressed="false">Every month</button>
+          </div>
+          <button id="homeAskBtn" type="button" class="btn btn-success btn-sm"></button>
+          <p id="homeAskMsg" class="small mt-2 mb-0 d-none" role="status" aria-live="polite"></p>
+        </section>
       <div id="homeEmpty" class="empty-box d-none"></div>
     </main>
   </div>
@@ -162,6 +172,16 @@
         <div id="shopUpdated" class="text-secondary small mb-2"></div>
         <div id="itemList" class="item-grid"></div>
         <p id="empty" class="text-secondary text-center mt-4 d-none">No items found.</p>
+        <section id="shopAsk" class="ask-stock d-none" aria-label="Ask shops to stock this item">
+          <p class="mb-2"><b id="shopAskTitle"></b><span id="shopAskSub" class="d-block small text-secondary"></span></p>
+          <div class="d-flex flex-wrap gap-2 mb-2" role="group" aria-label="How often do you need it?">
+            <button type="button" class="chip active" data-how="once" aria-pressed="true">Just once</button>
+            <button type="button" class="chip" data-how="weekly" aria-pressed="false">Every week</button>
+            <button type="button" class="chip" data-how="monthly" aria-pressed="false">Every month</button>
+          </div>
+          <button id="shopAskBtn" type="button" class="btn btn-success btn-sm"></button>
+          <p id="shopAskMsg" class="small mt-2 mb-0 d-none" role="status" aria-live="polite"></p>
+        </section>
         <details id="photoCredits" class="photo-credits d-none">
           <summary>Photo credits</summary>
           <p class="mb-1">Some product photos come from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> and <a href="https://commons.wikimedia.org" target="_blank" rel="noopener">Wikimedia Commons</a>, chosen by AI kade.</p>

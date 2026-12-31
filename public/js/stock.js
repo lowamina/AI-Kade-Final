@@ -202,6 +202,55 @@ export function initStock(uid) {
     }
   });
 
+  // ---------- customers asking for items (requests from search) ----------
+  const WEEK = 7 * 86400000;
+  const ago = ms => {
+    const d = Math.floor((Date.now() - ms) / 86400000);
+    return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`;
+  };
+  const title = s => s.charAt(0).toUpperCase() + s.slice(1);
+  let requests = [];
+  onSnapshot(collection(db, "shops", uid, "requests"), snap => {
+    requests = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      // an item the shop now sells in stock drops off by itself
+      .filter(r => !items.some(i => i.inStock !== false && (i.name || "").toLowerCase() === (r.name || "").toLowerCase()))
+      .sort((a, b) => (b.count || 0) - (a.count || 0) || (b.lastAt || 0) - (a.lastAt || 0));
+    const box = document.getElementById("requestsBox");
+    box.classList.toggle("d-none", !requests.length);
+    document.getElementById("requestsList").innerHTML = requests.slice(0, 12).map(r => {
+      const week = (r.dates || []).filter(t => t >= Date.now() - WEEK).length;
+      const regular = (r.weekly || 0) + (r.monthly || 0);
+      const local = r.local && r.local.toLowerCase() !== (r.name || "").toLowerCase() ? ` · ${esc(r.local)}` : "";
+      return `
+      <li>
+        <div class="req-text">
+          <b>${esc(title(r.name || ""))}${local}</b>
+          <small>${r.count} request${r.count === 1 ? "" : "s"}${week && week !== r.count ? ` (${week} this week)` : ""}${regular ? ` · ${regular} want it regularly` : ""} · last ${ago(r.lastAt || 0)}</small>
+        </div>
+        <button type="button" class="btn btn-success btn-sm" data-req-add="${esc(r.id)}">Add to my shop</button>
+        <button type="button" class="btn btn-link btn-sm text-secondary" data-req-dismiss="${esc(r.id)}" aria-label="Dismiss ${esc(r.name || "")}">Dismiss</button>
+      </li>`;
+    }).join("");
+  }, () => { /* requests are optional; ignore errors */ });
+
+  document.getElementById("requestsList").addEventListener("click", async e => {
+    const add = e.target.closest("[data-req-add]");
+    const dismiss = e.target.closest("[data-req-dismiss]");
+    if (add) {
+      const r = requests.find(x => x.id === add.dataset.reqAdd);
+      if (!r) return;
+      document.getElementById("itemName").value = title(r.name || "");
+      if (r.local && /[\u0D80-\u0DFF]/.test(r.local)) document.getElementById("itemNameSi").value = r.local;
+      document.getElementById("itemForm").scrollIntoView({ behavior: "smooth", block: "start" });
+      document.getElementById("itemPrice").focus({ preventScroll: true });
+    }
+    if (dismiss) {
+      dismiss.disabled = true;
+      try { await deleteDoc(doc(db, "shops", uid, "requests", dismiss.dataset.reqDismiss)); }
+      catch (err) { showError("Could not dismiss: " + err.message); dismiss.disabled = false; }
+    }
+  });
+
   // ---------- missed sales today (from customer questions) ----------
   const startOfDay = new Date();
   startOfDay.setHours(0, 0, 0, 0);

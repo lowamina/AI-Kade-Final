@@ -59,7 +59,7 @@ function runningLow(items, orders, now = Date.now()) {
 const balanceOf = c => (c.entries || []).reduce((s, e) => s + (e.type === "credit" ? e.amount : -e.amount), 0);
 
 // Everything the chat needs to answer business questions, in a small object
-function shopSummary(items, orders, naya, now = Date.now()) {
+function shopSummary(items, orders, naya, now = Date.now(), requests = []) {
   const startToday = new Date(now); startToday.setHours(0, 0, 0, 0);
   const t0 = startToday.getTime();
   const period = (from, to = Infinity) => {
@@ -82,6 +82,9 @@ function shopSummary(items, orders, naya, now = Date.now()) {
     outOfStock: items.filter(i => i.inStock === false || i.qty === 0).map(i => i.name).slice(0, 15),
     runningLow: runningLow(items, orders, now).map(r => ({ name: r.name, qty: r.qty, unit: r.unit, daysLeft: r.daysLeft, bring: r.bring })),
     naya: { totalOwed: owing.reduce((s, c) => s + c.owes, 0), customersOwing: owing.length, topOwing: owing.slice(0, 10) },
+    customersAskingFor: requests.map(r => ({ item: r.local && r.local !== r.name ? `${r.name} (${r.local})` : r.name,
+      requests: r.count || 0, last7Days: (r.dates || []).filter(t => t >= now - 7 * DAY).length, weekly: r.weekly || 0 }))
+      .sort((a, b) => b.requests - a.requests).slice(0, 8),
     note: "Sales are online orders through AI kade only (not counter sales). Money in Rs."
   };
 }

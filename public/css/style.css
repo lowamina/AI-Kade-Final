@@ -727,3 +727,18 @@ body.landing {
   border: 1px solid var(--k-line); background: #fff; color: var(--k-green); border-radius: 50%;
 }
 .say-again:hover { background: #eef6f1; }
+
+/* ---------- Ask shops to stock an item (customers) ---------- */
+.ask-stock { background: #fff; border: 1px dashed #8cc8a6; border-radius: 14px; padding: 14px; margin: 12px 0; text-align: left; }
+.ask-stock b { font-size: 15px; }
+
+/* ---------- Customers are asking for (owner, Stock tab) ---------- */
+.requests-box { background: #eef7f2; border: 1px solid #b9dcc8; border-radius: 16px; padding: 12px 14px; margin-bottom: 14px; }
+.req-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: #17603b; }
+.req-head small { color: #3f6b53; width: 100%; font-size: 12px; margin-left: 28px; margin-top: -4px; }
+.requests-box ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.requests-box li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid #d3e7da; flex-wrap: wrap; }
+.requests-box li:first-child { border-top: 0; }
+.req-text { flex: 1 1 180px; min-width: 0; }
+.req-text b { display: block; color: #123d28; }
+.req-text small { color: #4a6155; font-size: 13px; }

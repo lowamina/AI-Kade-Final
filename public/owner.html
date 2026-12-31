@@ -98,6 +98,15 @@
   <section id="stockView" class="view flex-grow-1 overflow-auto p-3 d-none">
     <div class="container-fluid px-0" style="max-width: 720px;">
 
+      <section id="requestsBox" class="requests-box d-none" aria-label="Customers are asking for">
+        <div class="req-head">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/><path d="M9 10h6M9 14h4"/></svg>
+          <b>Customers are asking for</b>
+          <small>Items people searched for and asked you to stock</small>
+        </div>
+        <ul id="requestsList"></ul>
+      </section>
+
       <div id="missedBox" class="alert alert-warning d-none">
         <strong>Missed sales today</strong>
         <ul id="missedList" class="mb-0 mt-1"></ul>

@@ -368,7 +368,10 @@ exports.agent = onRequest(
       const customers = [...new Set(nayaSnap.docs.flatMap(d => [d.data().name, ...(d.data().aliases || [])]))].filter(Boolean);
       // Sales, best sellers, naya, running low: so the owner can ASK about the shop
       let summary = null;
-      try { summary = shopSummary(items, await recentOrders(uid), nayaSnap.docs.map(d => d.data())); }
+      try {
+        const reqSnap = await db.collection(`shops/${uid}/requests`).get().catch(() => ({ docs: [] }));
+        summary = shopSummary(items, await recentOrders(uid), nayaSnap.docs.map(d => d.data()), Date.now(), reqSnap.docs.map(d => d.data()));
+      }
       catch (err) { logger.warn("summary failed", { reason: String(err.message || err) }); }
 
       // 1. Clear typed messages: understood instantly, no AI needed
@@ -540,6 +543,65 @@ exports.shopper = onRequest(
       logger.warn("shopper AI failed", { reason: String(err.message || err).slice(0, 200) });
       if (kind === "text") return res.json({ ...splitList(text), ai: null });   // typed lists still work
       return res.status(500).json({ error: friendlyError(err) });
+    }
+  }
+);
+
+// ---------- /api/requestItem : customers ask shops to stock an item ----------
+// body: { shopIds: [up to 5], item: "kiri piti", how: "once" | "weekly" | "monthly" | null }
+// → { item, sent, shops }. Stored as counts only, in shops/{id}/requests/{key}:
+//   { name, local, count, once, weekly, monthly, dates: [ms], who: [hash], firstAt, lastAt }
+// "who" holds one-way hashes (person + day), so the same person isn't counted twice a day.
+const crypto = require("crypto");
+const HOW = ["once", "weekly", "monthly"];
+const reqKey = name => name.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "item";
+exports.requestItem = onRequest(
+  { secrets: [GEMINI_API_KEY, ROAR_API_KEY], memory: "256MiB", timeoutSeconds: 60, cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
+    const { shopIds, item } = req.body || {};
+    const how = HOW.includes(req.body?.how) ? req.body.how : "once";
+    if (typeof item !== "string" || item.trim().length < 2 || item.length > 60) return res.status(400).json({ error: "Type the item you want (2 to 60 letters)." });
+    if (!Array.isArray(shopIds) || !shopIds.length || shopIds.length > 5 || !shopIds.every(validShopId)) return res.status(400).json({ error: "Choose up to 5 shops." });
+    const who = String(req.ip || req.get?.("x-forwarded-for") || "anon").split(",")[0];
+    if (tooManyAsks("req:" + who, 5)) return res.status(429).json({ error: "You've sent a lot of requests. Please try again in a minute." });
+
+    try {
+      // Same item, any language → one name ("kiri piti", "කිරි පිටි" → "milk powder")
+      let name = item.trim().toLowerCase(), local = item.trim();
+      try {
+        const r = await callAI({ instructions: SHOPPER_INSTRUCTIONS, parts: [{ text: `Customer typed: ${item.trim()}` }], schema: SHOPPER_SCHEMA }, { level: "low" });
+        const first = cleanShopper(r.out).items[0];
+        if (first?.name) { name = first.name; local = first.local || item.trim(); }
+      } catch (err) {
+        logger.warn("requestItem: AI name failed, using the typed words", { reason: String(err.message || err).slice(0, 200) });
+      }
+      const key = reqKey(name);
+      const day = new Date().toISOString().slice(0, 10);
+      const now = Date.now();
+      const sentTo = [];
+      for (const shopId of [...new Set(shopIds)]) {
+        const shop = await db.doc(`shops/${shopId}`).get();
+        if (!shop.exists || shop.data().hidden) continue;
+        const ref = db.doc(`shops/${shopId}/requests/${key}`);
+        const snap = await ref.get();
+        const old = snap.exists ? snap.data() : { name, local, count: 0, once: 0, weekly: 0, monthly: 0, dates: [], who: [], firstAt: now };
+        const hash = crypto.createHash("sha256").update(`${who}|${day}|${shopId}|${key}`).digest("hex").slice(0, 16);
+        if (!(old.who || []).includes(hash)) {
+          await ref.set({
+            ...old, name: old.name || name, local: old.local || local,
+            count: (old.count || 0) + 1, [how]: (old[how] || 0) + 1,
+            dates: [...(old.dates || []), now].slice(-60), who: [...(old.who || []), hash].slice(-200),
+            lastAt: now
+          });
+        }
+        sentTo.push(shop.data().name || "a shop");    // a repeat today still says "sent"
+      }
+      if (!sentTo.length) return res.status(404).json({ error: "Those shops aren't on AI kade any more." });
+      return res.json({ item: local && local.toLowerCase() !== name ? `${name} (${local})` : name, sent: sentTo.length, shops: sentTo });
+    } catch (err) {
+      logger.error("requestItem failed", err);
+      return res.status(500).json({ error: "Could not send your request. Please try again." });
     }
   }
 );

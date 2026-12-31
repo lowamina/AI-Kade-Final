@@ -191,7 +191,8 @@ ${VOCABULARY}
 
 The owner may ASK about their business instead of giving an update, for example
 "අද විකුණුම් කීයද?" (today's sales?), "me sathiye wadiyenma wikunune mokakda?",
-"what is running low?", "who owes me the most naya?", "இன்று எத்தனை ஆர்டர்?".
+"what is running low?", "who owes me the most naya?", "இன்று எத்தனை ஆர்டர்?",
+"customers mokakda illanne?" (what are customers asking for that I don't sell? → customersAskingFor).
 Then:
 - set "question" to true, return NO actions and needsClarification false;
 - "heard": the question as asked;

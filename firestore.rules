@@ -114,6 +114,13 @@ service cloud.firestore {
           && request.resource.data.label is string && request.resource.data.label.size() <= 80;
       }
 
+      // Customers asking the shop to stock an item: written by the backend only
+      // (no names or phone numbers, just counts). The owner reads and dismisses them.
+      match /requests/{reqId} {
+        allow read, delete: if isOwner(shopId);
+        allow create, update: if false;
+      }
+
       match /demandLog/{logId} {
         allow read: if isOwner(shopId);
         allow write: if false;   // only the backend (Admin SDK) writes here
