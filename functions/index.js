@@ -29,7 +29,8 @@ const { onDocumentCreated, onDocumentUpdated } = require("firebase-functions/v2/
 const { defineSecret, defineString } = require("firebase-functions/params");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
-const { AGENT_INSTRUCTIONS, AGENT_SCHEMA, ASK_INSTRUCTIONS, ASK_SCHEMA } = require("./prompts");
+const { AGENT_INSTRUCTIONS, AGENT_SCHEMA, ASK_INSTRUCTIONS, ASK_SCHEMA, REMINDER_INSTRUCTIONS, REMINDER_SCHEMA } = require("./prompts");
+const { shopSummary, balanceOf } = require("./insights");
 const { quickUnderstand, quickAsk, quickOpenClose, slug } = require("./quick");
 const { checkOrder, receipt } = require("./orders");
 const { orderAlert, sendAlert } = require("./notify");
@@ -311,6 +312,18 @@ function cleanActions(actions, items, customers = []) {
   return out.slice(0, 30);
 }
 
+// The last 30 days of orders (for the business summary)
+async function recentOrders(uid) {
+  const col = db.collection(`shops/${uid}/orders`);
+  const since = new Date(Date.now() - 31 * 86400000);
+  const snap = await (col.where ? col.where("createdAt", ">=", since).get() : col.get());
+  return snap.docs.map(d => d.data()).slice(-500);
+}
+
+// Owner's message looks like a QUESTION (not an update): don't try the instant parser
+const QUESTION_WORDS = /\?|\b(mokakda|mokadda|monawada|monawd[ae]|kiyada|keeyada|kiyakda|kawda|kauda|kohomada|kochchara|keeyak|kiyak|what|which|who|how\s+(many|much)|best|top|sales?|income|summary|running\s+low)\b|කීයද|කීයක්|කොච්චර|මොකක්ද|මොනවද|කවුද|කොහොමද|எவ்வளவு|என்ன|யார்|எத்தனை/i;
+const looksLikeQuestion = t => QUESTION_WORDS.test(String(t));
+
 // Simple limit so nobody can use up the daily Gemini quota through "Ask the kade"
 const askTimes = new Map();
 function tooManyAsks(shopId, perMinute = 10) {
@@ -353,9 +366,13 @@ exports.agent = onRequest(
       const nayaSnap = await db.collection(`shops/${uid}/naya`).get();
       // Every name a customer is known by (main name + other spellings), so Gemini reuses them
       const customers = [...new Set(nayaSnap.docs.flatMap(d => [d.data().name, ...(d.data().aliases || [])]))].filter(Boolean);
+      // Sales, best sellers, naya, running low: so the owner can ASK about the shop
+      let summary = null;
+      try { summary = shopSummary(items, await recentOrders(uid), nayaSnap.docs.map(d => d.data())); }
+      catch (err) { logger.warn("summary failed", { reason: String(err.message || err) }); }
 
       // 1. Clear typed messages: understood instantly, no AI needed
-      if (kind === "text") {
+      if (kind === "text" && !looksLikeQuestion(text)) {
         const openClose = quickOpenClose(text);
         if (openClose) return res.json(openClose);
         const quick = quickUnderstand(text, items, customers);
@@ -364,7 +381,8 @@ exports.agent = onRequest(
 
       // 2. Everything else: ask Gemini
       const parts = [{
-        text: `Shop items:\n${JSON.stringify(items)}\n\nCustomers with credit: ${JSON.stringify(customers)}\n\nInput type: ${kind}`
+        text: `Shop items:\n${JSON.stringify(items)}\n\nCustomers with credit: ${JSON.stringify(customers)}\n\n` +
+          `Business summary:\n${summary ? JSON.stringify(summary) : "not available right now"}\n\nInput type: ${kind}`
       }];
       if (kind === "text") parts.push({ text: `Owner says: ${text.trim()}` });
       else parts.push({ inlineData: { mimeType, data } });
@@ -376,6 +394,8 @@ exports.agent = onRequest(
       let actions = cleanActions(result.actions, items, customers);
       let reply = String(result.reply || "");
       let needsClarification = Boolean(result.needsClarification);
+      const question = result.question === true && !actions.length;
+      if (question) return res.json({ heard, reply, needsClarification: false, actions: [], source: "ai", ai, question: true });
 
       // Sometimes the AI says "shall I add it?" but forgets to send the change, so the
       // owner gets no Save button. When it is NOT asking for missing information:
@@ -409,6 +429,60 @@ exports.agent = onRequest(
     } catch (err) {
       logger.error("agent failed", err);
       return res.status(500).json({ error: friendlyError(err) });
+    }
+  }
+);
+
+// ---------- /api/nayaReminder : AI writes a polite WhatsApp reminder ----------
+// body: { customerId, lang: "si" | "ta" | "en" }  → { message, owes, ai }
+const LANGS = ["si", "ta", "en"];
+const money = n => "Rs. " + Math.round(n).toLocaleString("en-US");
+function reminderTemplate(lang, name, owes, shopName) {
+  if (lang === "ta") return `வணக்கம் ${name}, ${shopName} கடையில் உங்கள் கடன் ${money(owes)} இன்னும் உள்ளது. அடுத்த முறை வரும்போது செலுத்த முடிந்தால் நன்றி 🙏 - ${shopName}`;
+  if (lang === "en") return `Hello ${name}, a friendly reminder that ${money(owes)} is still due on your account at ${shopName}. Please settle it on your next visit. Thank you 🙏 - ${shopName}`;
+  return `ආයුබෝවන් ${name}, ${shopName} කඩේ ඔයාගේ නය ${money(owes)}ක් තවම ඉතුරුයි. ඊළඟ පාර එනකොට ගෙවන්න පුළුවන් නම් ගොඩක් ස්තූතියි 🙏 - ${shopName}`;
+}
+exports.nayaReminder = onRequest(
+  { secrets: [GEMINI_API_KEY, ROAR_API_KEY], memory: "256MiB", timeoutSeconds: 120, cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
+    const uid = await getUidFromRequest(req);
+    if (!uid) return res.status(401).json({ error: "Please sign in again." });
+    const { customerId } = req.body || {};
+    const lang = LANGS.includes(req.body?.lang) ? req.body.lang : "si";
+    if (typeof customerId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(customerId)) {
+      return res.status(400).json({ error: "Unknown customer." });
+    }
+    try {
+      const [shop, cust] = await Promise.all([db.doc(`shops/${uid}`).get(), db.doc(`shops/${uid}/naya/${customerId}`).get()]);
+      if (!shop.exists) return res.status(404).json({ error: "Create your shop first." });
+      if (!cust.exists) return res.status(404).json({ error: "Unknown customer." });
+      const c = cust.data();
+      const owes = balanceOf(c);
+      if (!(owes > 0)) return res.status(400).json({ error: `${c.name} doesn't owe anything.` });
+      const shopName = String(shop.data().name || "our shop").slice(0, 60);
+      const name = String(c.name || "").slice(0, 60);
+      if (tooManyAsks("rem:" + uid, 8)) return res.json({ message: reminderTemplate(lang, name, owes, shopName), owes, ai: null });
+
+      let message = "", ai = null;
+      try {
+        const r = await callAI({
+          instructions: REMINDER_INSTRUCTIONS,
+          parts: [{ text: `Language: ${lang}\nCustomer name: ${name}\nAmount owed: ${money(owes)}\nShop name: ${shopName}` }],
+          schema: REMINDER_SCHEMA
+        }, { level: "low" });
+        message = String(r.out?.message || "").trim().slice(0, 600);
+        ai = r.ai;
+      } catch (err) {
+        logger.warn("reminder AI failed, using the template", { reason: String(err.message || err).slice(0, 200) });
+      }
+      // Safety: the message must show the right amount and nothing odd (links)
+      const amountOk = message.replace(/[,\s]/g, "").includes(String(Math.round(owes)));
+      if (!message || !amountOk || /https?:|www\./i.test(message)) { message = reminderTemplate(lang, name, owes, shopName); ai = null; }
+      return res.json({ message, owes, ai });
+    } catch (err) {
+      logger.error("nayaReminder failed", err);
+      return res.status(500).json({ error: "Could not write the reminder. Please try again." });
     }
   }
 );

@@ -121,8 +121,8 @@ export function initAlerts(uid) {
     const ios = isIos() && !isInstalled();
     card.classList.toggle("d-none", isInstalled() || (!canInstall() && !ios));
     $("installText").textContent = ios
-      ? "Tap Share, then “Add to Home Screen” to get AI kade as an app."
-      : "Add AI kade to your home screen. It opens like an app.";
+      ? "Tap Share, then “Add to Home Screen” to get AI kade Shop as an app."
+      : "Add AI kade Shop to your home screen. It opens like an app.";
     installBtn.classList.toggle("d-none", !canInstall());
   }
   installBtn.addEventListener("click", install);

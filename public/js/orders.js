@@ -8,6 +8,7 @@ import {
   db, collection, doc, onSnapshot, writeBatch, serverTimestamp, esc, rs
 } from "./firebase.js";
 import { telLink } from "./shopinfo.js";
+import { runningLow } from "./lowstock.js";
 
 const FILTERS = {
   new: o => o.status === "new",
@@ -37,6 +38,8 @@ export function initOrders(uid, getItems) {
     empty.textContent = "Could not load orders: " + err.message;
     empty.classList.remove("d-none");
   });
+
+  window.addEventListener("aikade-items", () => renderToday());
 
   $("orderFilters").addEventListener("click", e => {
     const btn = e.target.closest("[data-filter]");
@@ -74,6 +77,29 @@ export function initOrders(uid, getItems) {
       <div><small>Orders today</small><b>${today.length}</b></div>
       <div><small>Sales today</small><b>${rs(sales)}</b></div>
       <div><small>Cash · Online</small><b>${today.length - online} · ${online}</b></div>`;
+    renderLow();
+  }
+
+  // Running low: from the last 14 days of orders (same rules as the chat's answers)
+  function renderLow() {
+    const box = $("lowStock");
+    const items = (getItems ? getItems() : []).map(i => ({ ...i, itemId: i.id }));
+    const low = runningLow(items, orders);
+    box.classList.toggle("d-none", !low.length);
+    if (!low.length) return;
+    const unitOf = l => (l.unit && !/^\d/.test(l.unit) ? " " + l.unit : "");
+    box.innerHTML = `
+      <div class="low-head">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+        <b>Running low</b><small>From your last 14 days of orders</small>
+      </div>
+      <ul>${low.map(l => `
+        <li>
+          <span class="low-name">${esc(l.nameSi ? `${l.name} · ${l.nameSi}` : l.name)}</span>
+          <span class="low-left ${l.daysLeft === 0 ? "out" : ""}">${l.daysLeft === 0 ? (l.qty > 0 ? "Runs out today" : "Out of stock") : `About ${l.daysLeft} day${l.daysLeft === 1 ? "" : "s"} left`} · ${l.qty > 0 ? l.qty : 0} left</span>
+          <span class="low-bring">Bring about <b>${l.bring}${esc(unitOf(l))}</b></span>
+        </li>`).join("")}
+      </ul>`;
   }
 
   function card(o) {

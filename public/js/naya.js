@@ -6,7 +6,7 @@
 // Only the owner can read or write this (see firestore.rules).
 // =====================================================
 import {
-  db, collection, doc, setDoc, deleteDoc, onSnapshot, arrayUnion, serverTimestamp, writeBatch, esc, rs, slug
+  db, collection, doc, setDoc, deleteDoc, onSnapshot, arrayUnion, serverTimestamp, writeBatch, esc, rs, slug, callApi
 } from "./firebase.js";
 import { findCustomer, nameParts, nameKey } from "./names.js";
 
@@ -79,6 +79,55 @@ export function initNaya(uid) {
   const hidePaid = document.getElementById("nayaHidePaid");
   const names = document.getElementById("nayaNames");
   let openId = null;
+  // Reminder being written: { id, lang, message, loading, error, phone }
+  let remind = null;
+  const LANGS = [["si", "සිංහල"], ["ta", "தமிழ்"], ["en", "English"]];
+  const waNumber = p => {
+    const d = String(p || "").replace(/[^\d+]/g, "").replace(/^\+/, "");
+    if (/^0\d{9}$/.test(d)) return "94" + d.slice(1);
+    if (/^94\d{9}$/.test(d)) return d;
+    return "";
+  };
+  function reminderBox(c) {
+    if (!remind || remind.id !== c.id) {
+      return c.balance > 0 ? `<button class="btn btn-sm btn-success remind mt-2" data-id="${esc(c.id)}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg>
+        Send reminder</button>` : "";
+    }
+    const r = remind;
+    return `
+      <div class="remind-box mt-2">
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+          <small class="text-muted">Polite reminder for ${rs(c.balance)}, written by AI in</small>
+          ${LANGS.map(([k, label]) => `<button type="button" class="chip remind-lang ${k === r.lang ? "active" : ""}" data-lang="${k}" aria-pressed="${k === r.lang}">${label}</button>`).join("")}
+        </div>
+        ${r.loading ? `<p class="small mb-2"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Writing the message…</p>` : ""}
+        ${r.error ? `<p class="small text-danger mb-2" role="alert">${esc(r.error)}</p>` : ""}
+        <label class="form-label small mb-1" for="remindText">Message (you can change it)</label>
+        <textarea id="remindText" class="form-control mb-2" rows="4" maxlength="700" ${r.loading ? "disabled" : ""}>${esc(r.message || "")}</textarea>
+        <label class="form-label small mb-1" for="remindPhone">${esc(c.name)}'s WhatsApp number (optional)</label>
+        <input id="remindPhone" class="form-control mb-2" type="tel" inputmode="tel" maxlength="16" placeholder="e.g. 0771234567" value="${esc(r.phone || "")}">
+        <div class="d-flex flex-wrap gap-2">
+          <button type="button" class="btn btn-sm btn-success remind-wa" ${r.loading || !r.message ? "disabled" : ""}>Open WhatsApp</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary remind-copy" ${r.loading || !r.message ? "disabled" : ""}>Copy</button>
+          <button type="button" class="btn btn-sm btn-link text-secondary remind-close">Close</button>
+        </div>
+      </div>`;
+  }
+  async function writeReminder(c, lang) {
+    remind = { id: c.id, lang, message: "", loading: true, error: "", phone: remind?.id === c.id ? remind.phone : (c.phone || "") };
+    render();
+    try {
+      const r = await callApi("nayaReminder", { customerId: c.id, lang }, { withAuth: true });
+      if (remind?.id !== c.id || remind.lang !== lang) return;
+      remind.message = r.message;
+    } catch (err) {
+      if (remind?.id !== c.id) return;
+      remind.error = err.message;
+    }
+    remind.loading = false;
+    render();
+  }
 
   const showError = t => { error.textContent = t; error.classList.toggle("d-none", !t); };
 
@@ -138,7 +187,8 @@ export function initNaya(uid) {
               </select>
               <button class="btn btn-sm btn-outline-primary merge" data-id="${esc(c.id)}">Merge</button>
             </div>` : ""}
-            ${(c.aliases || []).length ? `<small class="text-muted d-block mt-1">Also called: ${c.aliases.map(esc).join(", ")}</small>` : ""}` : ""}
+            ${(c.aliases || []).length ? `<small class="text-muted d-block mt-1">Also called: ${c.aliases.map(esc).join(", ")}</small>` : ""}
+            ${reminderBox(c)}` : ""}
         </div>`;
     }).join("");
 
@@ -184,11 +234,42 @@ export function initNaya(uid) {
     }
   });
 
+  list.addEventListener("input", e => {
+    if (!remind) return;
+    if (e.target.id === "remindText") {
+      remind.message = e.target.value;
+      list.querySelectorAll(".remind-wa, .remind-copy").forEach(b => { b.disabled = !remind.message.trim(); });
+    }
+    if (e.target.id === "remindPhone") remind.phone = e.target.value;
+  });
+
   list.addEventListener("click", async e => {
     const row = e.target.closest(".naya-row");
     if (row) {
       openId = openId === row.dataset.id ? null : row.dataset.id;
+      if (remind && remind.id !== openId) remind = null;
       return render();
+    }
+    const who = () => customers.map(c => ({ ...c, balance: balanceOf(c) })).find(c => c.id === (remind?.id || openId));
+    if (e.target.closest(".remind")) return writeReminder(who(), "si");
+    const lang = e.target.closest(".remind-lang");
+    if (lang && remind && !remind.loading) return writeReminder(who(), lang.dataset.lang);
+    if (e.target.closest(".remind-close")) { remind = null; return render(); }
+    if (e.target.closest(".remind-copy")) {
+      try { await navigator.clipboard.writeText(remind.message); e.target.closest(".remind-copy").textContent = "Copied"; }
+      catch { showError("Could not copy. Select the message and copy it."); }
+      return;
+    }
+    if (e.target.closest(".remind-wa")) {
+      const c = who();
+      const phone = (remind.phone || "").trim();
+      const num = waNumber(phone);
+      if (phone && !num) return showError("Please enter a number like 0771234567, or leave it empty.");
+      showError("");
+      // Remember the number for next time (owner's own records)
+      if (c && phone && phone !== (c.phone || "")) setDoc(doc(db, "shops", uid, "naya", c.id), { phone: phone.slice(0, 16) }, { merge: true }).catch(() => {});
+      window.open(`https://wa.me/${num}?text=${encodeURIComponent(remind.message)}`, "_blank", "noopener");
+      return;
     }
     const fill = e.target.closest(".fill");
     if (fill) {

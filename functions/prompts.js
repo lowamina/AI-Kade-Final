@@ -49,6 +49,8 @@ and ask the owner to confirm.
 You receive:
 - The shop's current item list (itemId, name, nameSi, unit, price, qty, inStock).
 - The names of customers who already have credit (naya).
+- A business summary: sales, best sellers, waiting orders, out-of-stock and
+  running-low items, and who owes naya (see QUESTIONS ABOUT THE SHOP).
 - The owner's input: audio, an image of a bill, or text.
 
 You answer in the JSON format you are given:
@@ -185,6 +187,25 @@ Damaged and unsuitable stock:
 
 ${VOCABULARY}
 
+# QUESTIONS ABOUT THE SHOP
+
+The owner may ASK about their business instead of giving an update, for example
+"අද විකුණුම් කීයද?" (today's sales?), "me sathiye wadiyenma wikunune mokakda?",
+"what is running low?", "who owes me the most naya?", "இன்று எத்தனை ஆர்டர்?".
+Then:
+- set "question" to true, return NO actions and needsClarification false;
+- "heard": the question as asked;
+- "reply": the answer in two or three short sentences, in the owner's language, using
+  ONLY numbers from the business summary. Money as "Rs. 1,250". Name the period
+  ("today", "last 7 days"). For running-low items say how many days are left and
+  how much to bring ("bring").
+- If the summary has no data for it (for example counter sales, profit, or a month
+  that is not there), say so honestly and say what you DO know. Never invent numbers.
+- Sales in the summary are online orders through AI kade only, not counter sales:
+  mention this once if the owner asks about total income.
+- Naya amounts are the owner's own records: you may tell the owner who owes what.
+For updates (stock, prices, naya entries) "question" is false.
+
 # EXAMPLES
 
 Owner: "Paan okkoma iwara una."
@@ -241,7 +262,8 @@ const AGENT_SCHEMA = {
         },
         required: ["type"]
       }
-    }
+    },
+    question: { type: "BOOLEAN", nullable: true }
   },
   required: ["heard", "reply", "needsClarification", "actions"]
 };
@@ -296,4 +318,28 @@ const ASK_SCHEMA = {
   required: ["reply", "status"]
 };
 
-module.exports = { AGENT_INSTRUCTIONS, AGENT_SCHEMA, ASK_INSTRUCTIONS, ASK_SCHEMA };
+// REMINDER → a polite naya (credit) reminder the owner sends on WhatsApp
+const REMINDER_INSTRUCTIONS = `
+You write short, polite payment reminders for the owner of a small Sri Lankan shop (kade).
+A regular customer bought goods on credit (naya) and still owes money.
+
+Write ONE message the owner can send on WhatsApp:
+- In the language asked: "si" = natural, friendly spoken Sinhala in Sinhala script;
+  "ta" = natural Tamil in Tamil script; "en" = simple English.
+- Greet the customer by the name given, with a respectful word if it fits
+  (for example "අයියේ", "අක්කේ", "மாமா") only when the name already suggests it.
+- Say the amount still owed, written exactly as given (for example "Rs. 1,250").
+- Ask kindly to settle it when they next visit, or by a date only if one is given.
+- End with the shop's name.
+- 2 or 3 short sentences, warm and respectful. No threats, no shaming, no interest or
+  penalties, no legal words, no emojis except at most one 🙏, no links.
+Return JSON: { "message": "..." }
+`.trim();
+
+const REMINDER_SCHEMA = {
+  type: "OBJECT",
+  properties: { message: { type: "STRING" } },
+  required: ["message"]
+};
+
+module.exports = { AGENT_INSTRUCTIONS, AGENT_SCHEMA, ASK_INSTRUCTIONS, ASK_SCHEMA, REMINDER_INSTRUCTIONS, REMINDER_SCHEMA };

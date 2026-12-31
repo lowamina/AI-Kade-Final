@@ -25,6 +25,7 @@ export function initStock(uid) {
     items = snap.docs.map(d => ({ id: d.id, ...d.data() }))
       .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
     render();
+    window.dispatchEvent(new Event("aikade-items"));   // Today card: running low
   }, err => showError("Could not load items: " + err.message));
 
   function render() {

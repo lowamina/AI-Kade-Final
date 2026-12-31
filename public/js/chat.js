@@ -32,6 +32,17 @@ export function initChat(uid) {
 
   addBubble("ආයුබෝවන්! 👋 Tell me what came in, what ran out, or who took naya. You can also send a photo of a bill.", "agent");
 
+  // "Ask your shop": tap a question, or ask anything about sales, stock and naya
+  const QUESTIONS = ["අද විකුණුම් කීයද?", "What's running low?", "Who owes me the most naya?", "මේ සතියේ වැඩියෙන්ම විකුණුනේ මොනවද?"];
+  const chips = addBubble(`<small class="text-muted d-block mb-2">Ask about your shop:</small>
+    <div class="ask-chips">${QUESTIONS.map(q => `<button type="button" class="ask-chip">${esc(q)}</button>`).join("")}</div>`, "agent ask-bubble");
+  chips.addEventListener("click", e => {
+    const b = e.target.closest(".ask-chip");
+    if (!b || busy) return;
+    addBubble(esc(b.textContent), "me");
+    ask({ kind: "text", text: b.textContent });
+  });
+
   // show Send instead of the mic while typing
   textInput.addEventListener("input", () => {
     const hasText = textInput.value.trim().length > 0;
@@ -298,7 +309,13 @@ export function initChat(uid) {
       <div class="d-flex flex-wrap gap-1">${options.join("")}</div></div>`;
   }
 
-  function showResult({ heard, reply, actions, needsClarification, source, ai }) {
+  function showResult({ heard, reply, actions, needsClarification, source, ai, question }) {
+    if (question) {
+      addBubble(`
+        ${heard ? `<small class="text-muted d-block">I heard: “${esc(heard)}”</small>` : ""}
+        <span class="answer-mark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>${esc(reply)}${aiTag(ai)}`, "agent answer");
+      return;
+    }
     for (const a of actions) {
       if (a.type === "add_credit" || a.type === "add_payment") {
         const found = resolveCustomer(a.customer);
