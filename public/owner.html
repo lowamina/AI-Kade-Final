@@ -94,6 +94,13 @@
     </div>
   </section>
 
+  <!-- unit suggestions for every Unit box -->
+  <datalist id="unitChoices">
+    <option value="kg"></option><option value="1 kg"></option><option value="500 g"></option><option value="g"></option>
+    <option value="l"></option><option value="1 l"></option><option value="ml"></option><option value="packet"></option>
+    <option value="bottle"></option><option value="pcs"></option><option value="bundle"></option><option value="tin"></option><option value="box"></option>
+  </datalist>
+
   <!-- ================= STOCK ================= -->
   <section id="stockView" class="view flex-grow-1 overflow-auto p-3 d-none">
     <div class="container-fluid px-0" style="max-width: 720px;">
@@ -117,7 +124,7 @@
         <div class="row g-2">
           <div class="col-6"><input id="itemName" class="form-control" placeholder="Name (English)" maxlength="60" required></div>
           <div class="col-6"><input id="itemNameSi" class="form-control" placeholder="නම (සිංහල)" maxlength="60"></div>
-          <div class="col-4"><input id="itemUnit" class="form-control" placeholder="Unit (1 kg)" maxlength="20"></div>
+          <div class="col-4"><input id="itemUnit" class="form-control" placeholder="Unit (kg)" maxlength="20" list="unitChoices" aria-label="Unit, for example kg, 500 g, packet"></div>
           <div class="col-4"><input id="itemPrice" class="form-control" type="number" min="0" step="1" inputmode="numeric" placeholder="Price"></div>
           <div class="col-4"><input id="itemQty" class="form-control" type="number" min="0" step="1" inputmode="numeric" placeholder="Qty"></div>
         </div>

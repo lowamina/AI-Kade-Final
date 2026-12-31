@@ -12,6 +12,7 @@ import { itemMatches, findShops, distanceKm, formatKm, walkTime, hasPoint } from
 import { getCart, setQty, cartLines, myOrders, rememberOrder, forgetOrders } from "./cart.js";
 import { initGetApp } from "./getapp.js";
 import { planList } from "./shoplist.js";
+import { qtyText, perUnit } from "./units.js";
 import { startVoice, canRecord } from "./voicerec.js";
 import { watchCustomer, isFav, toggleFav, signInCustomer, accountOrders, currentCustomer, whenLoaded } from "./customer.js";
 
@@ -529,7 +530,7 @@ function itemCard({ shop: s, km, matches }, q) {
         ${itemTile(i, "item-tile sm")}
         <span class="flex-grow-1">
           <b>${esc(i.name)}${i.nameSi && i.nameSi !== i.name ? ` · ${esc(i.nameSi)}` : ""}</b>
-          <small>${rs(i.price)}${i.unit ? " / " + esc(i.unit) : ""}${i.qty != null && i.qty !== "" ? ` · ${esc(i.qty)} left` : ""}</small>
+          <small>${rs(i.price)}${perUnit(i.unit) ? " " + esc(perUnit(i.unit)) : ""}${typeof i.qty === "number" ? ` · ${esc(qtyText(i.qty, i.unit))} left` : ""}</small>
         </span>
         ${typeof i.price === "number" && s.open !== false ? `<button type="button" class="btn btn-success btn-add" data-shop="${esc(s.id)}" data-item="${esc(i.id)}" aria-label="Add ${esc(i.name)} from ${esc(s.name)} to cart">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11h11L21 8H7"/><circle cx="10" cy="20" r="1.5"/><circle cx="17" cy="20" r="1.5"/></svg>${(getCart(s.id)[i.id] || 0) ? `${getCart(s.id)[i.id]} in cart` : "Add"}</button>` : ""}
@@ -662,7 +663,8 @@ function showShop(id) {
           ${itemTile(i)}
           <span class="item-name">${esc(i.nameSi || i.name)}</span>
           <small class="item-sub">${esc(i.nameSi ? i.name : "")}${i.nameSi && i.unit ? " · " : ""}${esc(i.unit || "")}</small>
-          <span class="item-price">${rs(i.price)}</span>
+          <span class="item-price">${rs(i.price)}${typeof i.price === "number" && perUnit(i.unit) ? ` <small class="item-per">${esc(perUnit(i.unit))}</small>` : ""}</span>
+          ${inStock && typeof i.qty === "number" && i.qty > 0 ? `<small class="item-left">${esc(qtyText(i.qty, i.unit))} left</small>` : ""}
           <span class="item-foot">
             <span class="${inStock ? "stock-in" : "stock-out"}">${inStock ? "In stock" : "Out of stock"}</span>
             ${!canBuy ? "" : n ? `

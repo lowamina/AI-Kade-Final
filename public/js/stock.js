@@ -6,6 +6,7 @@ import {
   db, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, orderBy,
   serverTimestamp, Timestamp, esc, rs, slug, callApi
 } from "./firebase.js";
+import { cleanUnit, qtyText, needsUnit } from "./units.js";
 
 let items = [];               // latest items, shared with chat.js
 export const getItems = () => items;
@@ -40,7 +41,8 @@ export function initStock(uid) {
           ${thumb(i)}
           <div class="flex-grow-1">
             <div class="fw-semibold">${esc(i.nameSi || i.name)}</div>
-            <small class="text-muted">${esc(i.name)}${i.unit ? " · " + esc(i.unit) : ""}</small>
+            <small class="text-muted">${esc(i.name)}${i.unit ? " · " + esc(i.unit) : ""}${typeof i.qty === "number" ? ` · <b>${esc(qtyText(i.qty, i.unit))} in stock</b>` : ""}</small>
+            ${needsUnit(i) ? `<span class="unit-warn">Add a unit, so customers know what Rs. ${esc(i.price)} is for</span>` : ""}
             <div class="photo-actions">${photoActions(i)}</div>
           </div>
           <div class="form-check form-switch m-0">
@@ -49,7 +51,12 @@ export function initStock(uid) {
             <small class="${i.inStock !== false ? "text-success" : "text-danger"}">${i.inStock !== false ? "In stock" : "Out"}</small>
           </div>
         </div>
-        <div class="d-flex gap-2 mt-2 align-items-center">
+        <div class="d-flex flex-wrap gap-2 mt-2 align-items-center">
+          <div class="input-group input-group-sm unit-box" style="max-width: 130px;">
+            <span class="input-group-text">Unit</span>
+            <input class="form-control item-unit ${needsUnit(i) ? "is-invalid" : ""}" maxlength="20" list="unitChoices" placeholder="kg"
+              data-id="${esc(i.id)}" value="${esc(i.unit || "")}" aria-label="Unit for ${esc(i.name)}">
+          </div>
           <div class="input-group input-group-sm" style="max-width: 160px;">
             <span class="input-group-text">Rs.</span>
             <input class="form-control item-price" type="number" min="0" step="1" inputmode="numeric"
@@ -148,6 +155,10 @@ export function initStock(uid) {
       } else if (e.target.classList.contains("item-price")) {
         const v = e.target.value === "" ? null : Math.max(0, Math.round(Number(e.target.value)));
         await updateDoc(ref, { price: v, updatedAt: serverTimestamp() });
+      } else if (e.target.classList.contains("item-unit")) {
+        const u = cleanUnit(e.target.value);
+        e.target.value = u;
+        await updateDoc(ref, { unit: u, updatedAt: serverTimestamp() });
       } else if (e.target.classList.contains("item-qty")) {
         const v = e.target.value === "" ? null : Math.max(0, Math.round(Number(e.target.value)));
         await updateDoc(ref, { qty: v, ...(v === 0 ? { inStock: false } : {}), updatedAt: serverTimestamp() });
@@ -178,7 +189,7 @@ export function initStock(uid) {
     e.preventDefault();
     const name = document.getElementById("itemName").value.trim();
     const nameSi = document.getElementById("itemNameSi").value.trim();
-    const unit = document.getElementById("itemUnit").value.trim();
+    const unit = cleanUnit(document.getElementById("itemUnit").value);
     const priceVal = document.getElementById("itemPrice").value;
     const qtyVal = document.getElementById("itemQty").value;
     if (!name) return showError("Enter the item name in English.");

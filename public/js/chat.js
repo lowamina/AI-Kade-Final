@@ -8,6 +8,7 @@ import {
 } from "./firebase.js";
 import { audioToWav, imageToJpeg } from "./media.js";
 import { talkbackOn, setTalkback, canTalk, say, stopTalking } from "./talkback.js";
+import { cleanUnit, qtyText, perUnit } from "./units.js";
 import { getItems } from "./stock.js";
 import { getCustomers, balanceOf, nayaEntryWrite, resolveCustomer, newCustomer, existingCustomer } from "./naya.js";
 
@@ -313,17 +314,23 @@ export function initChat(uid) {
     }
   });
 
+  // A unit said with the update ("kilo", "packet") is saved on the item too
+  const unitField = a => (cleanUnit(a.unit) ? { unit: cleanUnit(a.unit) } : {});
+
   // ---------- show the AI's suggestion ----------
   function describe(a) {
     const item = getItems().find(i => i.id === a.itemId);
     const label = item ? esc(item.nameSi || item.name) : esc(a.name || a.itemId || "");
+    const unit = cleanUnit(a.unit) || cleanUnit(item?.unit);
+    const q = n => esc(qtyText(n, unit));
+    const newUnit = a.unit && cleanUnit(a.unit) !== cleanUnit(item?.unit) ? ` · unit ${esc(cleanUnit(a.unit))}` : "";
     switch (a.type) {
-      case "set_stock": return `${label}: ${a.inStock ? "back in stock" : "out of stock"}`;
-      case "add_qty": return `${label}: +${a.qty}`;
-      case "remove_qty": return `${label}: −${a.qty} (sold)`;
-      case "set_qty": return `${label}: stock set to ${a.qty}`;
-      case "set_price": return `${label}: price ${rs(a.price)}`;
-      case "add_item": return `New item: ${esc(a.name)}${a.nameSi ? " (" + esc(a.nameSi) + ")" : ""}${a.qty ? " · " + a.qty : ""}${a.price ? " · " + rs(a.price) : ""}`;
+      case "set_stock": return `${label}: ${a.inStock ? "back in stock" : "out of stock"}${newUnit}`;
+      case "add_qty": return `${label}: +${q(a.qty)}${newUnit && !unit ? newUnit : ""}`;
+      case "remove_qty": return `${label}: −${q(a.qty)} (sold)`;
+      case "set_qty": return `${label}: stock set to ${q(a.qty)}`;
+      case "set_price": return `${label}: price ${rs(a.price)} ${esc(perUnit(unit))}`.trim();
+      case "add_item": return `New item: ${esc(a.name)}${a.nameSi ? " (" + esc(a.nameSi) + ")" : ""}${a.qty ? " · " + q(a.qty) : unit ? " · " + esc(unit) : ""}${a.price ? " · " + rs(a.price) + " " + esc(perUnit(unit)) : ""}`;
       case "add_credit": return `Naya: ${esc(whoLabel(a))} took ${rs(a.amount)}${a.note ? " (" + esc(a.note) + ")" : ""}`;
       case "add_payment": return `Naya: ${esc(whoLabel(a))} paid ${rs(a.amount)}`;
       case "set_open": return a.open ? "Shop: OPEN (customers can order)" : "Shop: CLOSED (customers can't order)";
@@ -424,13 +431,13 @@ export function initChat(uid) {
           break;
         }
         case "set_qty":
-          batch.update(itemRef(a.itemId), { qty: Math.round(a.qty), inStock: a.qty > 0, updatedAt: now });
+          batch.update(itemRef(a.itemId), { qty: Math.round(a.qty), inStock: a.qty > 0, ...unitField(a), updatedAt: now });
           break;
         case "add_qty":
-          batch.update(itemRef(a.itemId), { qty: increment(a.qty), inStock: true, updatedAt: now });
+          batch.update(itemRef(a.itemId), { qty: increment(a.qty), inStock: true, ...unitField(a), updatedAt: now });
           break;
         case "set_price":
-          batch.update(itemRef(a.itemId), { price: Math.round(a.price), updatedAt: now });
+          batch.update(itemRef(a.itemId), { price: Math.round(a.price), ...unitField(a), updatedAt: now });
           break;
         case "add_item": {
           // Already in the list? Then only add the quantity (never wipe its price or name)
@@ -438,13 +445,13 @@ export function initChat(uid) {
           const existing = getItems().find(i => i.id === id);
           if (existing) {
             batch.update(itemRef(id), a.qty
-              ? { qty: increment(a.qty), inStock: true, updatedAt: now }
-              : { inStock: a.inStock !== false, updatedAt: now });
+              ? { qty: increment(a.qty), inStock: true, ...unitField(a), updatedAt: now }
+              : { inStock: a.inStock !== false, ...unitField(a), updatedAt: now });
           } else {
             batch.set(itemRef(id), {
               name: a.name.trim(),
               nameSi: a.nameSi || "",
-              unit: a.unit || "",
+              unit: cleanUnit(a.unit),
               price: a.price ? Math.round(a.price) : null,
               qty: a.qty ?? null,
               inStock: a.inStock ?? true,

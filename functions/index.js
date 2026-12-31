@@ -267,32 +267,32 @@ function cleanActions(actions, items, customers = []) {
         break;
       case "add_qty":
       case "remove_qty":
-        if (ids.has(a.itemId) && positive(a.qty)) out.push({ type: a.type, itemId: a.itemId, qty: a.qty });
+        if (ids.has(a.itemId) && positive(a.qty)) out.push(withUnit({ type: a.type, itemId: a.itemId, qty: a.qty }, a));
         break;
       case "set_qty":
         if (ids.has(a.itemId) && typeof a.qty === "number" && Number.isFinite(a.qty) && a.qty >= 0) {
-          out.push({ type: a.type, itemId: a.itemId, qty: Math.round(a.qty) });
+          out.push(withUnit({ type: a.type, itemId: a.itemId, qty: Math.round(a.qty) }, a));
         }
         break;
       case "set_open":
         if (typeof a.open === "boolean" && !out.some(x => x.type === "set_open")) out.push({ type: a.type, open: a.open });
         break;
       case "set_price":
-        if (ids.has(a.itemId) && positive(a.price)) out.push({ type: a.type, itemId: a.itemId, price: Math.round(a.price) });
+        if (ids.has(a.itemId) && positive(a.price)) out.push(withUnit({ type: a.type, itemId: a.itemId, price: Math.round(a.price) }, a));
         break;
       case "add_item": {
         if (typeof a.name !== "string" || !a.name.trim()) break;
         const existing = findExisting(a);
         if (existing) {
-          out.push(positive(a.qty)
+          out.push(withUnit(positive(a.qty)
             ? { type: "add_qty", itemId: existing.itemId, qty: a.qty }
-            : { type: "set_stock", itemId: existing.itemId, inStock: a.inStock !== false });
+            : { type: "set_stock", itemId: existing.itemId, inStock: a.inStock !== false }, a));
         } else {
           out.push({
             type: "add_item",
             name: a.name.trim().slice(0, 60),
             nameSi: typeof a.nameSi === "string" ? a.nameSi.trim().slice(0, 60) : "",
-            unit: typeof a.unit === "string" ? a.unit.trim().slice(0, 20) : "",
+            unit: cleanUnit(a.unit),
             qty: positive(a.qty) ? a.qty : null,
             price: positive(a.price) ? Math.round(a.price) : null,
             inStock: a.inStock !== false
@@ -323,6 +323,29 @@ async function recentOrders(uid) {
 // Owner's message looks like a QUESTION (not an update): don't try the instant parser
 const QUESTION_WORDS = /\?|\b(mokakda|mokadda|monawada|monawd[ae]|kiyada|keeyada|kiyakda|kawda|kauda|kohomada|kochchara|keeyak|kiyak|what|which|who|how\s+(many|much)|best|top|sales?|income|summary|running\s+low)\b|කීයද|කීයක්|කොච්චර|මොකක්ද|මොනවද|කවුද|කොහොමද|எவ்வளவு|என்ன|யார்|எத்தனை/i;
 const looksLikeQuestion = t => QUESTION_WORDS.test(String(t));
+// Says a unit ("kilo", "gram", "packet"…)? The instant parser doesn't read units, so use the AI
+const UNIT_WORDS = /\b(kilo|kilos|kg|kgs|gram|grams|g|liter|litre|ltr|ml|packet|pakat|pkt|bottle|botal|bothal|bundle|miti|tin|box|dozen|kaali)\b|\d\s*(kg|g|l|ml)\b|කිලෝ|ග්‍රෑම්|ලීටර්|පැකට්|බෝතල්|මිටි|கிலோ|கிராம்|லிட்டர்|பாக்கெட்/i;
+const mentionsUnit = t => UNIT_WORDS.test(String(t));
+
+// Same rules as public/js/units.js cleanUnit
+const UNIT_MAP = [
+  [/^(kilo|kilos|kilogram|kilograms|kgs?|කිලෝ|කිලෝ ග්‍රෑම්|கிலோ)$/i, "kg"], [/^(gram|grams|grm|gm|g|ග්‍රෑම්|கிராம்)$/i, "g"],
+  [/^(liter|litre|liters|litres|ltr|l|ලීටර්|லிட்டர்)$/i, "l"], [/^(ml|milliliter|millilitre)$/i, "ml"],
+  [/^(packet|packets|pakat|pkt|pack|පැකට්|பாக்கெட்)$/i, "packet"], [/^(bottle|bottles|botal|bothal|බෝතල්|பாட்டில்)$/i, "bottle"],
+  [/^(pcs|pc|piece|pieces|each|kaali|කෑලි|ஒன்று)$/i, "pcs"], [/^(bundle|bundles|miti|මිටි)$/i, "bundle"],
+  [/^(tin|tins|can|cans|ටින්)$/i, "tin"], [/^(box|boxes|පෙට්ටි)$/i, "box"], [/^(dozen|doz)$/i, "dozen"]
+];
+function cleanUnit(raw) {
+  const s = String(raw ?? "").trim().replace(/\s+/g, " ").slice(0, 20);
+  if (!s) return "";
+  const m = s.match(/^(\d+(?:\.\d+)?)\s*(.+)$/);
+  const num = m ? m[1] : "";
+  const word = (m ? m[2] : s).trim();
+  for (const [re, unit] of UNIT_MAP) if (re.test(word)) return num ? `${num} ${unit}` : unit;
+  return num ? `${num} ${word}` : word;
+}
+exports.cleanUnit = cleanUnit;
+const withUnit = (action, a) => { const u = cleanUnit(a.unit); return u ? { ...action, unit: u } : action; };
 
 // Simple limit so nobody can use up the daily Gemini quota through "Ask the kade"
 const askTimes = new Map();
@@ -375,7 +398,7 @@ exports.agent = onRequest(
       catch (err) { logger.warn("summary failed", { reason: String(err.message || err) }); }
 
       // 1. Clear typed messages: understood instantly, no AI needed
-      if (kind === "text" && !looksLikeQuestion(text)) {
+      if (kind === "text" && !looksLikeQuestion(text) && !mentionsUnit(text)) {
         const openClose = quickOpenClose(text);
         if (openClose) return res.json(openClose);
         const quick = quickUnderstand(text, items, customers);

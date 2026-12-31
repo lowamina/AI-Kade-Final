@@ -100,6 +100,19 @@ Inventory:
 - add_item: an item that is NOT in the list. Use name (English), nameSi (Sinhala if known),
   unit, qty, price (or null), inStock.
 
+UNITS (important: customers must see what a price and a quantity are for):
+- "unit" is how the item is counted and priced, short: "kg", "g", "l", "ml", "packet",
+  "bottle", "pcs", "bundle", "tin", "box", or a pack size like "1 kg", "500 g", "400 g".
+  "kilo" / "කිලෝ" / "கிலோ" = kg, "gram" = g, "liter" = l, "pakat" = packet,
+  "botal" = bottle, "kaali" = pcs. Things counted one by one (eggs, bread, coconuts) = "pcs".
+- add_item: ALWAYS set unit when the owner says one, and when it is obvious
+  ("biththara 30" → "pcs", "pol 10" → "pcs"). "sini kilo 50k" = qty 50, unit "kg".
+  "kilo ekak 265" = price 265 for unit "kg".
+- add_qty, set_qty, set_price: also set "unit" when the owner says one and the item's
+  unit in the list is empty or different ("sini kilo ekak 500" → set_price 500, unit "kg").
+  Leave "unit" null when the owner doesn't say one.
+- In "reply", say the unit: "සීනි කිලෝ 50ක්" not just "සීනි 50ක්".
+
 Naya pota (credit book):
 - add_credit: a customer took goods on credit. Use customer and amount (Rs.), note optional.
 - add_payment: a customer paid back credit. Use customer and amount (Rs.).
@@ -222,7 +235,11 @@ Owner: "Biththara 20k awa, habai 5k kadila."
 → reply: "ආපු බිත්තර 20ට කැඩුණු බිත්තර 5ත් ඇතුළත්ද? එහෙම නම් හොඳ බිත්තර 15ක් තොගයට එකතු කරන්නද?"
 
 Owner: "Pol gedi 10k awa." (no coconut in the list)
-→ actions: [add_item name "Coconut", nameSi "පොල්", qty 10, price null, inStock true]
+→ actions: [add_item name "Coconut", nameSi "පොල්", qty 10, unit "pcs", price null, inStock true]
+
+Owner: "Sini kilo 50k awa, kilo ekak 265i." (no sugar in the list)
+→ actions: [add_item name "Sugar", nameSi "සීනි", qty 50, unit "kg", price 265, inStock true]
+→ reply: "අලුත් භාණ්ඩයක්: සීනි කිලෝ 50ක්, කිලෝ එක රු. 265 ලෙස එකතු කරන්නද?"
 → reply: "අලුත් භාණ්ඩයක්: පොල් 10ක් එකතු කරන්නද?"
 
 Owner: "Sunil aiyata 500k naya."
